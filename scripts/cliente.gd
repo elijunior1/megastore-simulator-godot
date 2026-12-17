@@ -11,6 +11,9 @@ const TOLERANCIA_CORREDOR = 0.25
 const TEMPO_SEM_ESTOQUE = 2.0
 const RAIO_CORPO = 0.3
 const ALTURA_CORPO = 1.7
+# Corredor de entrada/saída pelo vão da porta, longe da Zona de Descarga e da rua.
+const PORTA_EXTERNA: Vector3 = Vector3(5.4, 0.0, 11.8)
+const PORTA_INTERNA: Vector3 = Vector3(5.4, 0.0, 9.0)
 const CORES = [
 	Color(0.85, 0.35, 0.30),
 	Color(0.30, 0.55, 0.85),
@@ -31,6 +34,8 @@ var _caixa = null
 var _usando_corredor := false
 var _tempo_sem_estoque := 0.0
 var _itens_desejados: int = 1
+var _caminho_entrada: Array[Vector3] = []
+var _caminho_saida: Array[Vector3] = []
 
 
 func _ready() -> void:
@@ -43,6 +48,8 @@ func _ready() -> void:
 	_itens_desejados = randi_range(1, 3)
 	_montar_corpo()
 	_montar_colisao()
+	_caminho_entrada.append(PORTA_EXTERNA)
+	_caminho_entrada.append(PORTA_INTERNA)
 	if not _escolher_prateleira():
 		_entrar_em_espera_sem_estoque()
 
@@ -77,6 +84,14 @@ func _escolher_prateleira() -> bool:
 
 
 func _processar_indo_prateleira(delta: float) -> void:
+	# Primeiro entra pela calçada e pelo vão da porta, evitando a zona de descarga.
+	if not _caminho_entrada.is_empty():
+		var ponto_entrada: Vector3 = _caminho_entrada[0]
+		_mover_para(ponto_entrada, delta)
+		if _distancia_horizontal(ponto_entrada) <= TOLERANCIA_CHEGADA:
+			_caminho_entrada.remove_at(0)
+		return
+
 	if _prateleira_alvo == null or not is_instance_valid(_prateleira_alvo):
 		if not _escolher_prateleira():
 			if tem_itens():
@@ -172,6 +187,12 @@ func _processar_sem_estoque(delta: float) -> void:
 
 
 func _processar_saindo(delta: float) -> void:
+	if not _caminho_saida.is_empty():
+		var ponto_saida_interno: Vector3 = _caminho_saida[0]
+		_mover_para(ponto_saida_interno, delta)
+		if _distancia_horizontal(ponto_saida_interno) <= TOLERANCIA_CHEGADA:
+			_caminho_saida.remove_at(0)
+		return
 	_mover_para(ponto_saida, delta)
 	if _distancia_horizontal(ponto_saida) <= TOLERANCIA_CHEGADA:
 		queue_free()
@@ -199,6 +220,10 @@ func iniciar_saida() -> void:
 	_caixa = null
 	_prateleira_alvo = null
 	itens.clear()
+	_caminho_saida.clear()
+	if global_position.z < 10.1:
+		_caminho_saida.append(Vector3(5.4, 0.0, 9.2))
+		_caminho_saida.append(PORTA_EXTERNA)
 	estado = Estado.SAINDO
 
 

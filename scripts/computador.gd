@@ -61,6 +61,8 @@ var _entregas_realizadas: int = 0
 var _prateleiras_compradas: int = 0
 var _geladeiras_compradas: int = 0
 var _operador_contratado: bool = false
+## Gerenciador do caminhão de entregas (definido pelo mundo; fallback por grupo).
+var caminhao_entrega: Node = null
 
 var _canvas: CanvasLayer
 var _ui: Control
@@ -551,39 +553,25 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 		_definir_status("Saldo insuficiente para comprar %d caixa(s) de %s (faltam R$ %.2f)." % [quantidade, nome, total_pedido - saldo])
 		return
 
-	gm.adicionar_dinheiro(-total_pedido)
-	for _i in range(quantidade):
-		_spawnar_caixa(nome)
-	_definir_quantidade_pedido(nome, 1)
-	_atualizar_saldo()
-	_definir_status("Pedido entregue: %d caixa(s) de %s na área de entrega externa (%d unidades)." % [quantidade, nome, quantidade * UNIDADES_POR_CAIXA])
-
-
-func _spawnar_caixa(nome: String) -> void:
-	var pai: Node = get_parent()
-	if pai == null:
-		pai = get_tree().current_scene
-	if pai == null:
+	var caminhao: Node = _obter_caminhao()
+	if caminhao == null or not caminhao.has_method("enfileirar_caixas"):
+		_definir_status("Caminhão de entrega indisponível no momento.")
 		return
 
-	var caixa = CaixaEntregaScript.new()
-	caixa.name = "CaixaComprada"
-	caixa.produto_nome = nome
-	caixa.quantidade = UNIDADES_POR_CAIXA
-	caixa.categoria = _categoria_do_produto(nome)
+	gm.adicionar_dinheiro(-total_pedido)
+	caminhao.enfileirar_caixas(nome, _categoria_do_produto(nome), quantidade, UNIDADES_POR_CAIXA)
+	_definir_quantidade_pedido(nome, 1)
+	_atualizar_saldo()
+	_definir_status("Pedido enviado! O caminhão está a caminho. (%d caixa(s) de %s)" % [quantidade, nome])
 
-	# Grade de 4x4 (até 16 caixas) crescendo para dentro da loja, sem sobrepor.
-	var slot: int = _entregas_realizadas % SLOTS_ENTREGA
-	_entregas_realizadas += 1
-	var coluna_slot: int = slot % COLUNAS_ENTREGA
-	var linha_slot: int = int(floor(float(slot) / float(COLUNAS_ENTREGA)))
-	var deslocamento: Vector3 = Vector3(
-		-ESPACO_ENTREGA * float(coluna_slot),
-		0.0,
-		ESPACO_ENTREGA * float(linha_slot)
-	)
-	caixa.position = ponto_entrega + deslocamento
-	pai.add_child(caixa)
+
+func _obter_caminhao() -> Node:
+	if caminhao_entrega != null and is_instance_valid(caminhao_entrega):
+		return caminhao_entrega
+	if not is_inside_tree():
+		return null
+	caminhao_entrega = get_tree().get_first_node_in_group("caminhao_entrega")
+	return caminhao_entrega
 
 
 func _comprar_prateleira() -> void:

@@ -10,6 +10,7 @@ const GameManagerScript = preload("res://scripts/game_manager.gd")
 const CaixaRegistradoraScript = preload("res://scripts/caixa_registradora.gd")
 const ClienteScript = preload("res://scripts/cliente.gd")
 const ComputadorScript = preload("res://scripts/computador.gd")
+const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
 # 4 prateleiras em fileira, à esquerda do caixa, para os clientes não cruzarem o balcão.
@@ -37,12 +38,26 @@ const POSICOES_GELADEIRAS = [
 	Vector3(0.5, 0.0, -9.3),
 	Vector3(2.5, 0.0, -9.3),
 ]
-# Área de entrega do lado de fora, à direita da entrada.
+# Área de entrega externa: calçada, zona de descarga e rua do caminhão.
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
-const PONTO_ENTRADA = Vector3(4.4, 0.0, 8.6)
-const PONTO_SAIDA = Vector3(6.6, 0.0, 8.8)
+const PONTO_ENTRADA = Vector3(4.2, 0.0, 12.8)
+const PONTO_SAIDA = Vector3(9.5, 0.0, 12.8)
 const INTERVALO_CLIENTE = 8.0
 const MAX_CLIENTES = 6
+
+const CALCADA_COMPRIMENTO: float = 56.0
+const CALCADA_Z_INICIO: float = 9.9
+const CALCADA_Z_FIM: float = 15.2
+const RUA_LARGURA: float = 6.6
+const RUA_Z_FAIXA_CAMINHAO: float = 17.15
+const ZONA_DESCARGA_CENTRO: Vector3 = Vector3(-2.5, 0.0, 12.7)
+const ZONA_DESCARGA_COLUNAS: int = 4
+const ZONA_DESCARGA_LINHAS: int = 4
+const ZONA_DESCARGA_ESPACO: float = 0.65
+const COR_CALCADA_EXTERNA: Color = Color(0.78, 0.79, 0.78)
+const COR_ASFALTO: Color = Color(0.14, 0.15, 0.17)
+const COR_FAIXA_AMARELA: Color = Color(0.95, 0.78, 0.16)
+const COR_PISO_ZONA: Color = Color(0.93, 0.80, 0.24)
 
 # Estrutura física simples da loja (sem sombras dinâmicas).
 const ALTURA_PAREDE: float = 4.0
@@ -67,13 +82,16 @@ func _ready() -> void:
 	_criar_ambiente()
 	_criar_luz()
 	_criar_chao()
+	_criar_area_externa()
 	_criar_paredes()
 	_jogador = _criar_jogador()
 	_criar_prateleiras()
 	_criar_geladeiras()
 	_criar_caixas()
 	_criar_caixa_registradora()
+	var posicoes_zona: Array = _criar_zona_descarga()
 	_criar_computador()
+	_criar_caminhao_entrega(posicoes_zona)
 	_aplicar_dados_salvos()
 	_criar_interface(_jogador)
 	_criar_timer_clientes()
@@ -135,6 +153,85 @@ func _criar_chao() -> void:
 	add_child(chao)
 
 
+func _criar_area_externa() -> void:
+	var largura_calcada: float = CALCADA_Z_FIM - CALCADA_Z_INICIO
+	var centro_z_calcada: float = (CALCADA_Z_INICIO + CALCADA_Z_FIM) * 0.5
+	_criar_parede(
+		"CalcadaExterna",
+		Vector3(CALCADA_COMPRIMENTO, 0.4, largura_calcada),
+		Vector3(0.0, -0.2, centro_z_calcada),
+		COR_CALCADA_EXTERNA
+	)
+
+	var rua_z_fim: float = CALCADA_Z_FIM + RUA_LARGURA
+	var centro_z_rua: float = (CALCADA_Z_FIM + rua_z_fim) * 0.5
+	_criar_parede(
+		"RuaAsfalto",
+		Vector3(CALCADA_COMPRIMENTO, 0.4, RUA_LARGURA),
+		Vector3(0.0, -0.25, centro_z_rua),
+		COR_ASFALTO
+	)
+
+	# Faixa central tracejada amarela da rua.
+	var x_faixa: float = -24.0
+	var indice_faixa: int = 0
+	while x_faixa <= 24.0:
+		_criar_decor(
+			"FaixaCentral%d" % indice_faixa,
+			Vector3(2.6, 0.03, 0.16),
+			Vector3(x_faixa, -0.035, centro_z_rua),
+			COR_FAIXA_AMARELA
+		)
+		x_faixa += 4.4
+		indice_faixa += 1
+
+
+func _criar_zona_descarga() -> Array:
+	var posicoes: Array = []
+	var zona: Node3D = Node3D.new()
+	zona.name = "ZonaDescarga"
+	zona.add_to_group("zona_descarga")
+	add_child(zona)
+
+	for linha in range(ZONA_DESCARGA_LINHAS):
+		for coluna in range(ZONA_DESCARGA_COLUNAS):
+			var x_slot: float = ZONA_DESCARGA_CENTRO.x + (float(coluna) - 1.5) * ZONA_DESCARGA_ESPACO
+			var z_slot: float = ZONA_DESCARGA_CENTRO.z + (float(linha) - 1.5) * ZONA_DESCARGA_ESPACO
+			var pos_slot: Vector3 = Vector3(x_slot, 0.0, z_slot)
+			posicoes.append(pos_slot)
+			var marcador: Marker3D = Marker3D.new()
+			marcador.name = "Slot%d" % posicoes.size()
+			marcador.position = pos_slot
+			zona.add_child(marcador)
+
+	# Piso amarelo demarcando a grade 4x4 de descarga (até 16 caixas).
+	_criar_decor(
+		"PisoZonaDescarga",
+		Vector3(2.9, 0.03, 2.9),
+		Vector3(ZONA_DESCARGA_CENTRO.x, 0.015, ZONA_DESCARGA_CENTRO.z),
+		COR_PISO_ZONA
+	)
+
+	# Placa "ZONA DE DESCARGA" voltada para a loja/calçada.
+	_criar_decor("FundoPlacaZona", Vector3(4.2, 0.86, 0.08), Vector3(ZONA_DESCARGA_CENTRO.x, 1.35, 15.05), Color(0.10, 0.15, 0.22))
+	_criar_decor("PostePlacaZonaEsq", Vector3(0.10, 0.95, 0.10), Vector3(-4.2, 0.475, 15.05), Color(0.30, 0.32, 0.36))
+	_criar_decor("PostePlacaZonaDir", Vector3(0.10, 0.95, 0.10), Vector3(-0.8, 0.475, 15.05), Color(0.30, 0.32, 0.36))
+
+	var placa: Label3D = Label3D.new()
+	placa.name = "PlacaZonaDescarga"
+	placa.text = "ZONA DE DESCARGA"
+	placa.font_size = 72
+	placa.pixel_size = 0.006
+	placa.modulate = Color(1.0, 0.86, 0.22)
+	placa.outline_size = 10
+	placa.outline_modulate = Color(0.02, 0.04, 0.08, 0.95)
+	placa.position = Vector3(ZONA_DESCARGA_CENTRO.x, 1.35, 15.0)
+	placa.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	add_child(placa)
+
+	return posicoes
+
+
 func _criar_paredes() -> void:
 	var centro_y: float = ALTURA_PAREDE * 0.5
 
@@ -157,8 +254,7 @@ func _criar_paredes() -> void:
 	var altura_verga: float = ALTURA_PAREDE - ALTURA_PORTA
 	_criar_parede("VergaPorta", Vector3(largura_porta, altura_verga, ESPESSURA_PAREDE), Vector3(centro_porta, ALTURA_PORTA + altura_verga * 0.5, 10.0), COR_PAREDE)
 
-	# Calçada externa em frente à porta de entrada/saída.
-	_criar_parede("CalcadaEntrada", Vector3(5.0, 0.4, 4.0), Vector3(centro_porta, -0.2, 12.0), Color(0.58, 0.60, 0.60))
+	# A calçada externa e a rua são criadas em _criar_area_externa().
 
 	# Moldura e faixas da fachada (apenas visuais).
 	_criar_decor("MolduraPortaEsquerda", Vector3(0.24, ALTURA_PORTA, ESPESSURA_PAREDE + 0.14), Vector3(X_PORTA_MIN - 0.12, ALTURA_PORTA * 0.5, 10.0), COR_FACHADA)
@@ -308,6 +404,19 @@ func _criar_computador() -> void:
 	computador.rotacao_expansao_graus = ROTACAO_EXPANSAO_GRAUS
 	computador.posicoes_geladeiras = POSICOES_GELADEIRAS
 	add_child(computador)
+
+
+func _criar_caminhao_entrega(posicoes_zona: Array) -> void:
+	var computador: Node = get_tree().get_first_node_in_group("computador")
+	var caminhao = CaminhaoScript.new()
+	caminhao.name = "CaminhaoEntrega"
+	caminhao.posicoes_descarga = posicoes_zona
+	caminhao.zona_descarga = get_node_or_null("ZonaDescarga") as Node3D
+	caminhao.ponto_parada = Vector3(ZONA_DESCARGA_CENTRO.x + 1.9, 0.0, RUA_Z_FAIXA_CAMINHAO)
+	caminhao.computador = computador
+	add_child(caminhao)
+	if computador != null:
+		computador.caminhao_entrega = caminhao
 
 
 func _aplicar_dados_salvos() -> void:
