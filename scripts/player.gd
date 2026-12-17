@@ -226,7 +226,8 @@ func _atualizar_prompt() -> void:
 	var alvo = _alvo_na_mira()
 	var texto := ""
 
-	var no_caixa := alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar")
+	# Tipagem explícita: "alvo" é dinâmico (retorno de _alvo_na_mira), então := não infere o tipo.
+	var no_caixa: bool = alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar")
 	var cobranca_disponivel := false
 	if no_caixa:
 		if alvo.has_method("pode_cobrar"):
