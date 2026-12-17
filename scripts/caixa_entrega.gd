@@ -7,6 +7,9 @@ extends RigidBody3D
 
 const TAMANHO = Vector3(0.4, 0.3, 0.4)
 const COR_CAIXA = Color(0.72, 0.52, 0.3)
+const COR_ARROZ = Color(0.93, 0.92, 0.88)
+const COR_FEIJAO = Color(0.45, 0.27, 0.16)
+const COR_CAFE = Color(0.14, 0.11, 0.10)
 
 var _segurando := false
 var _pai_original: Node = null
@@ -40,9 +43,21 @@ func _garantir_visual() -> void:
 
 	if malha.material_override == null:
 		var material := StandardMaterial3D.new()
-		material.albedo_color = COR_CAIXA
+		material.albedo_color = _cor_do_produto(produto_nome)
 		material.roughness = 0.9
 		malha.material_override = material
+
+
+## Cor da caixa conforme o produto; nomes desconhecidos usam a cor padrão.
+func _cor_do_produto(nome: String) -> Color:
+	match nome:
+		"Arroz 5kg":
+			return COR_ARROZ
+		"Feijão 1kg":
+			return COR_FEIJAO
+		"Café 500g":
+			return COR_CAFE
+	return COR_CAIXA
 
 
 func _garantir_colisao() -> void:

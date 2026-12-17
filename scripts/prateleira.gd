@@ -21,8 +21,17 @@ const CORES_PRODUTO = [
 	Color(0.68, 0.40, 0.82),
 	Color(0.94, 0.52, 0.20),
 ]
+const COR_ARROZ = Color(0.93, 0.92, 0.88)
+const COR_FEIJAO = Color(0.45, 0.27, 0.16)
+const COR_CAFE = Color(0.14, 0.11, 0.10)
+const PRECOS_PADRAO = {
+	"Arroz 5kg": 15.0,
+	"Feijão 1kg": 8.0,
+	"Café 500g": 12.0,
+}
 
 var _container_produtos: Node3D
+var _label_produto: Label3D
 
 
 func _ready() -> void:
@@ -30,6 +39,7 @@ func _ready() -> void:
 	_garantir_estrutura()
 	_garantir_colisao()
 	_garantir_container()
+	_garantir_label()
 	_atualizar_produtos()
 
 
@@ -85,6 +95,22 @@ func _garantir_container() -> void:
 		add_child(_container_produtos)
 
 
+func _garantir_label() -> void:
+	_label_produto = get_node_or_null("LabelProduto") as Label3D
+	if _label_produto == null:
+		_label_produto = Label3D.new()
+		_label_produto.name = "LabelProduto"
+		add_child(_label_produto)
+
+	_label_produto.position = Vector3(0.0, TAMANHO_ESTRUTURA.y + 0.3, 0.0)
+	_label_produto.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label_produto.font_size = 36
+	_label_produto.pixel_size = 0.005
+	_label_produto.outline_size = 10
+	_label_produto.modulate = Color(1.0, 0.95, 0.72)
+	_label_produto.outline_modulate = Color(0.0, 0.0, 0.0, 0.9)
+
+
 ## Tenta adicionar uma unidade do produto informado.
 ## Retorna true se a prateleira estava vazia ou se o produto é o mesmo e ainda cabe.
 func adicionar_produto(nome: String) -> bool:
@@ -93,10 +119,18 @@ func adicionar_produto(nome: String) -> bool:
 
 	if produto_aceito.is_empty():
 		produto_aceito = nome
+		# Usa o preço atual do computador (ou o sugerido, se ele ainda não existir).
+		preco_venda = _preco_atual_do_produto(nome)
 
 	quantidade_atual += 1
 	_atualizar_produtos()
 	return true
+
+
+## Atualiza o preço de venda e o texto flutuante (chamado pelo computador).
+func definir_preco(novo_preco: float) -> void:
+	preco_venda = novo_preco
+	_atualizar_label()
 
 
 func aceita_produto(nome: String) -> bool:
@@ -154,8 +188,33 @@ func _atualizar_produtos() -> void:
 		cubo.position = Vector3(COLUNAS[coluna], ALTURA_NIVEIS[nivel], 0.33)
 		_container_produtos.add_child(cubo)
 
+	_atualizar_label()
+
+
+func _atualizar_label() -> void:
+	if _label_produto == null:
+		return
+	var nome_exibido: String = produto_aceito
+	if nome_exibido.is_empty():
+		nome_exibido = "Vazio"
+	_label_produto.text = "%s\nQtd: %d/%d\nR$ %.2f" % [nome_exibido, quantidade_atual, capacidade_maxima, preco_venda]
+
+
+func _preco_atual_do_produto(nome: String) -> float:
+	for computador in get_tree().get_nodes_in_group("computador"):
+		if computador.has_method("obter_preco"):
+			return float(computador.obter_preco(nome))
+	return float(PRECOS_PADRAO.get(nome, preco_venda))
+
 
 func _cor_do_produto(nome: String) -> Color:
+	match nome:
+		"Arroz 5kg":
+			return COR_ARROZ
+		"Feijão 1kg":
+			return COR_FEIJAO
+		"Café 500g":
+			return COR_CAFE
 	if nome.is_empty():
 		return Color(0.65, 0.65, 0.65)
 	var indice: int = abs(nome.hash()) % CORES_PRODUTO.size()

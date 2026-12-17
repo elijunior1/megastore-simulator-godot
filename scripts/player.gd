@@ -20,8 +20,19 @@ var ponto_mao: Node3D
 # Sem tipagem estática: o objeto é uma caixa (RigidBody3D) acessada por duck typing.
 var caixa_na_mao = null
 
+## Enquanto true (usando o computador), o jogador não anda, não gira a câmera nem interage.
+var bloqueado: bool = false
+
 var _pitch := 0.0
 var _prompt_atual := ""
+
+
+## Liga/desliga o bloqueio do jogador (usado pela interface do computador).
+func definir_bloqueado(valor: bool) -> void:
+	bloqueado = valor
+	if bloqueado:
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 
 func _ready() -> void:
@@ -83,7 +94,11 @@ func _montar_ponto_mao() -> void:
 
 func _physics_process(delta: float) -> void:
 	_aplicar_gravidade(delta)
-	_mover(delta)
+	if bloqueado:
+		velocity.x = 0.0
+		velocity.z = 0.0
+	else:
+		_mover(delta)
 	move_and_slide()
 	_atualizar_prompt()
 
@@ -117,6 +132,9 @@ func _mover(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if bloqueado:
+		return
+
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var movimento := event as InputEventMouseMotion
 		rotate_y(-movimento.relative.x * SENSIBILIDADE_MOUSE)
@@ -161,12 +179,17 @@ func _alvo_na_mira():
 
 
 func _interagir() -> void:
+	if bloqueado:
+		return
 	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
 		caixa_na_mao = null
 
 	var alvo = _alvo_na_mira()
 
-	if alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar"):
+	if alvo != null and alvo.is_in_group("computador") and alvo.has_method("abrir_sistema"):
+		# Abre a interface de gestão (compras e preços).
+		alvo.abrir_sistema(self)
+	elif alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar"):
 		# Cobra o cliente que estiver esperando no balcão.
 		alvo.cobrar()
 	elif caixa_na_mao == null:
@@ -220,6 +243,8 @@ func _descartar_caixa_vazia() -> void:
 
 
 func _atualizar_prompt() -> void:
+	if bloqueado:
+		return
 	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
 		caixa_na_mao = null
 
@@ -228,6 +253,7 @@ func _atualizar_prompt() -> void:
 
 	# Tipagem explícita: "alvo" é dinâmico (retorno de _alvo_na_mira), então := não infere o tipo.
 	var no_caixa: bool = alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar")
+	var no_computador: bool = alvo != null and alvo.is_in_group("computador") and alvo.has_method("abrir_sistema")
 	var cobranca_disponivel := false
 	if no_caixa:
 		if alvo.has_method("pode_cobrar"):
@@ -237,6 +263,8 @@ func _atualizar_prompt() -> void:
 
 	if cobranca_disponivel:
 		texto = "[E] Cobrar Cliente"
+	elif no_computador:
+		texto = "[E] Usar Computador"
 	elif caixa_na_mao == null:
 		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
 			texto = "[E] Pegar Caixa"

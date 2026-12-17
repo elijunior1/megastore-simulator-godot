@@ -1,7 +1,7 @@
 extends Node3D
 ## Monta automaticamente uma cena de teste jogável:
 ## chão, luz sem sombras, jogador, prateleiras, caixas, caixa registradora,
-## clientes, economia e HUD simples.
+## computador de gestão, clientes, economia e HUD simples.
 
 const PlayerScript = preload("res://scripts/player.gd")
 const CaixaScript = preload("res://scripts/caixa_entrega.gd")
@@ -9,11 +9,21 @@ const PrateleiraScript = preload("res://scripts/prateleira.gd")
 const GameManagerScript = preload("res://scripts/game_manager.gd")
 const CaixaRegistradoraScript = preload("res://scripts/caixa_registradora.gd")
 const ClienteScript = preload("res://scripts/cliente.gd")
+const ComputadorScript = preload("res://scripts/computador.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
-const POSICOES_PRATELEIRAS = [Vector3(-1.4, 0.0, -2.5), Vector3(1.4, 0.0, -2.5)]
+# 4 prateleiras em fileira, à esquerda do caixa, para os clientes não cruzarem o balcão.
+const POSICOES_PRATELEIRAS = [
+	Vector3(-4.0, 0.0, -2.5),
+	Vector3(-2.2, 0.0, -2.5),
+	Vector3(-0.4, 0.0, -2.5),
+	Vector3(1.4, 0.0, -2.5),
+]
 const POSICOES_CAIXAS = [Vector3(-0.8, 0.4, 1.6), Vector3(0.8, 0.4, 1.6)]
 const POSICAO_CAIXA_REGISTRADORA = Vector3(4.6, 0.0, 3.0)
+const POSICAO_COMPUTADOR = Vector3(-5.0, 0.0, 3.0)
+# Área de entrega do lado de fora, à direita da entrada.
+const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 const PONTO_ENTRADA = Vector3(4.4, 0.0, 8.6)
 const PONTO_SAIDA = Vector3(6.6, 0.0, 8.8)
 const INTERVALO_CLIENTE = 12.0
@@ -34,6 +44,7 @@ func _ready() -> void:
 	_criar_prateleiras()
 	_criar_caixas()
 	_criar_caixa_registradora()
+	_criar_computador()
 	_criar_interface(jogador)
 	_criar_timer_clientes()
 	_spawnar_cliente()
@@ -134,6 +145,14 @@ func _criar_caixa_registradora() -> void:
 	add_child(caixa_registradora)
 
 
+func _criar_computador() -> void:
+	var computador = ComputadorScript.new()
+	computador.name = "Computador"
+	computador.position = POSICAO_COMPUTADOR
+	computador.ponto_entrega = PONTO_ENTREGA_CAIXAS
+	add_child(computador)
+
+
 func _criar_timer_clientes() -> void:
 	_timer_clientes = Timer.new()
 	_timer_clientes.name = "TimerClientes"
@@ -213,7 +232,7 @@ func _criar_interface(jogador) -> void:
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar  |  G: soltar caixa  |  ESC: liberar mouse"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  ESC: liberar mouse"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)
