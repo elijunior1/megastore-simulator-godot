@@ -1,0 +1,245 @@
+extends CharacterBody3D
+## Jogador em primeira pessoa com coleta de caixas e abastecimento de prateleiras.
+## WASD move, Shift corre, E interage, G solta a caixa e ESC libera o mouse.
+
+signal prompt_atualizado(texto: String)
+
+const VELOCIDADE_CAMINHADA = 4.0
+const VELOCIDADE_CORRIDA = 6.5
+const ACELERACAO = 12.0
+const GRAVIDADE = 9.8
+const SENSIBILIDADE_MOUSE = 0.0025
+const ALCANCE_INTERACAO = 2.5
+const ALTURA_CAMERA = 1.6
+const LIMITE_PITCH = 1.45
+
+var camera: Camera3D
+var raycast: RayCast3D
+var ponto_mao: Node3D
+
+# Sem tipagem estática: o objeto é uma caixa (RigidBody3D) acessada por duck typing.
+var caixa_na_mao = null
+
+var _pitch := 0.0
+var _prompt_atual := ""
+
+
+func _ready() -> void:
+	_montar_colisao()
+	_montar_camera()
+	_montar_raycast()
+	_montar_ponto_mao()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _montar_colisao() -> void:
+	for filho in get_children():
+		if filho is CollisionShape3D:
+			return
+
+	var colisao := CollisionShape3D.new()
+	colisao.name = "Colisao"
+	var capsula := CapsuleShape3D.new()
+	capsula.radius = 0.35
+	capsula.height = 1.8
+	colisao.shape = capsula
+	colisao.position = Vector3(0.0, 0.9, 0.0)
+	add_child(colisao)
+
+
+func _montar_camera() -> void:
+	camera = get_node_or_null("Camera") as Camera3D
+	if camera == null:
+		camera = Camera3D.new()
+		camera.name = "Camera"
+		add_child(camera)
+	camera.position = Vector3(0.0, ALTURA_CAMERA, 0.0)
+	camera.fov = 75.0
+	camera.near = 0.05
+	camera.current = true
+
+
+func _montar_raycast() -> void:
+	raycast = camera.get_node_or_null("RaycastInteracao") as RayCast3D
+	if raycast == null:
+		raycast = RayCast3D.new()
+		raycast.name = "RaycastInteracao"
+		camera.add_child(raycast)
+	raycast.target_position = Vector3(0.0, 0.0, -ALCANCE_INTERACAO)
+	raycast.enabled = true
+	raycast.collide_with_areas = false
+	raycast.collide_with_bodies = true
+	raycast.add_exception(self)
+
+
+func _montar_ponto_mao() -> void:
+	ponto_mao = camera.get_node_or_null("PontoMao") as Node3D
+	if ponto_mao == null:
+		ponto_mao = Node3D.new()
+		ponto_mao.name = "PontoMao"
+		camera.add_child(ponto_mao)
+	ponto_mao.position = Vector3(0.32, -0.32, -0.9)
+
+
+func _physics_process(delta: float) -> void:
+	_aplicar_gravidade(delta)
+	_mover(delta)
+	move_and_slide()
+	_atualizar_prompt()
+
+
+func _aplicar_gravidade(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y -= GRAVIDADE * delta
+	elif velocity.y < 0.0:
+		velocity.y = 0.0
+
+
+func _mover(delta: float) -> void:
+	var entrada := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_W):
+		entrada.y -= 1.0
+	if Input.is_physical_key_pressed(KEY_S):
+		entrada.y += 1.0
+	if Input.is_physical_key_pressed(KEY_A):
+		entrada.x -= 1.0
+	if Input.is_physical_key_pressed(KEY_D):
+		entrada.x += 1.0
+	entrada = entrada.normalized()
+
+	var direcao := (transform.basis * Vector3(entrada.x, 0.0, entrada.y)).normalized()
+	var velocidade := VELOCIDADE_CORRIDA if Input.is_key_pressed(KEY_SHIFT) else VELOCIDADE_CAMINHADA
+	var alvo := direcao * velocidade
+
+	var fator := clampf(ACELERACAO * delta, 0.0, 1.0)
+	velocity.x = lerpf(velocity.x, alvo.x, fator)
+	velocity.z = lerpf(velocity.z, alvo.z, fator)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var movimento := event as InputEventMouseMotion
+		rotate_y(-movimento.relative.x * SENSIBILIDADE_MOUSE)
+		_pitch = clampf(_pitch - movimento.relative.y * SENSIBILIDADE_MOUSE, -LIMITE_PITCH, LIMITE_PITCH)
+		camera.rotation.x = _pitch
+		return
+
+	if event.is_action_pressed("ui_cancel"):
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+
+	if event is InputEventMouseButton:
+		var botao := event as InputEventMouseButton
+		if botao.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+
+	if event is InputEventKey:
+		var tecla_evento := event as InputEventKey
+		if not tecla_evento.pressed or tecla_evento.echo:
+			return
+		var tecla := tecla_evento.keycode
+		if tecla == 0:
+			tecla = tecla_evento.physical_keycode
+		match tecla:
+			KEY_E:
+				_interagir()
+			KEY_G:
+				_soltar_caixa()
+
+
+func _alvo_na_mira():
+	if raycast == null:
+		return null
+	raycast.force_raycast_update()
+	if not raycast.is_colliding():
+		return null
+	return raycast.get_collider()
+
+
+func _interagir() -> void:
+	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
+		caixa_na_mao = null
+
+	var alvo = _alvo_na_mira()
+
+	if caixa_na_mao == null:
+		# Pega uma caixa de entrega que esteja na mira.
+		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
+			caixa_na_mao = alvo
+			caixa_na_mao.pegar(ponto_mao)
+			if raycast != null:
+				raycast.add_exception(caixa_na_mao)
+	elif alvo != null and alvo.is_in_group("prateleira") and alvo.has_method("adicionar_produto"):
+		# Transfere uma unidade da caixa para a prateleira.
+		var nome: String = caixa_na_mao.produto_nome
+		if alvo.adicionar_produto(nome):
+			caixa_na_mao.quantidade -= 1
+			if caixa_na_mao.quantidade <= 0:
+				_descartar_caixa_vazia()
+
+	_atualizar_prompt()
+
+
+func _soltar_caixa() -> void:
+	if caixa_na_mao == null or not is_instance_valid(caixa_na_mao):
+		caixa_na_mao = null
+		return
+
+	var caixa = caixa_na_mao
+	caixa_na_mao = null
+
+	if raycast != null:
+		raycast.remove_exception(caixa)
+
+	var frente := -camera.global_transform.basis.z
+	caixa.soltar()
+	caixa.global_position = ponto_mao.global_position + frente * 0.35
+	caixa.linear_velocity = frente * 1.2
+	caixa.angular_velocity = Vector3.ZERO
+
+	_atualizar_prompt()
+
+
+func _descartar_caixa_vazia() -> void:
+	if caixa_na_mao == null:
+		return
+
+	var caixa = caixa_na_mao
+	caixa_na_mao = null
+	if raycast != null:
+		raycast.remove_exception(caixa)
+	caixa.queue_free()
+	_atualizar_prompt()
+
+
+func _atualizar_prompt() -> void:
+	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
+		caixa_na_mao = null
+
+	var alvo = _alvo_na_mira()
+	var texto := ""
+
+	if caixa_na_mao == null:
+		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
+			texto = "[E] Pegar Caixa"
+	else:
+		if alvo != null and alvo.is_in_group("prateleira"):
+			var aceita := true
+			if alvo.has_method("aceita_produto"):
+				aceita = alvo.aceita_produto(caixa_na_mao.produto_nome)
+			if aceita:
+				texto = "[E] Abastecer Prateleira"
+			elif alvo.quantidade_atual >= alvo.capacidade_maxima:
+				texto = "Prateleira cheia"
+			else:
+				texto = "Produto incompatível"
+		else:
+			texto = "[G] Soltar Caixa"
+
+	if texto != _prompt_atual:
+		_prompt_atual = texto
+		prompt_atualizado.emit(texto)

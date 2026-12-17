@@ -1,0 +1,176 @@
+extends Node3D
+## Monta automaticamente uma cena de teste jogável:
+## chão, luz sem sombras, jogador, 2 prateleiras, 2 caixas e HUD simples.
+
+const PlayerScript = preload("res://scripts/player.gd")
+const CaixaScript = preload("res://scripts/caixa_entrega.gd")
+const PrateleiraScript = preload("res://scripts/prateleira.gd")
+
+const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
+const POSICOES_PRATELEIRAS = [Vector3(-1.4, 0.0, -2.5), Vector3(1.4, 0.0, -2.5)]
+const POSICOES_CAIXAS = [Vector3(-0.7, 0.4, 1.6), Vector3(0.7, 0.4, 1.6)]
+
+var _label_prompt: Label
+
+
+func _ready() -> void:
+	_criar_ambiente()
+	_criar_luz()
+	_criar_chao()
+	var jogador = _criar_jogador()
+	_criar_prateleiras()
+	_criar_caixas()
+	_criar_interface(jogador)
+
+
+func _criar_ambiente() -> void:
+	var ambiente := Environment.new()
+	ambiente.background_mode = Environment.BG_COLOR
+	ambiente.background_color = Color(0.55, 0.68, 0.8)
+	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	ambiente.ambient_light_color = Color(0.7, 0.75, 0.85)
+	ambiente.ambient_light_energy = 0.7
+
+	var mundo := WorldEnvironment.new()
+	mundo.name = "Ambiente"
+	mundo.environment = ambiente
+	add_child(mundo)
+
+
+func _criar_luz() -> void:
+	var luz := DirectionalLight3D.new()
+	luz.name = "LuzDirecional"
+	luz.shadow_enabled = false
+	luz.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
+	luz.light_energy = 1.1
+	add_child(luz)
+
+
+func _criar_chao() -> void:
+	var chao := StaticBody3D.new()
+	chao.name = "Chao"
+	chao.position = Vector3(0.0, -0.5, 0.0)
+
+	var colisao := CollisionShape3D.new()
+	colisao.name = "Colisao"
+	var forma := BoxShape3D.new()
+	forma.size = Vector3(20.0, 1.0, 20.0)
+	colisao.shape = forma
+	chao.add_child(colisao)
+
+	var malha := MeshInstance3D.new()
+	malha.name = "Malha"
+	var box := BoxMesh.new()
+	box.size = Vector3(20.0, 1.0, 20.0)
+	malha.mesh = box
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.62, 0.65, 0.6)
+	material.roughness = 1.0
+	malha.material_override = material
+	chao.add_child(malha)
+
+	add_child(chao)
+
+
+func _criar_jogador():
+	var jogador = PlayerScript.new()
+	jogador.name = "Jogador"
+	jogador.position = POSICAO_JOGADOR
+	add_child(jogador)
+	return jogador
+
+
+func _criar_prateleiras() -> void:
+	for i in range(POSICOES_PRATELEIRAS.size()):
+		var prateleira = PrateleiraScript.new()
+		prateleira.name = "Prateleira%d" % (i + 1)
+		prateleira.position = POSICOES_PRATELEIRAS[i]
+		add_child(prateleira)
+
+		# A segunda prateleira já vem com alguns produtos para demonstrar
+		# a geração dos cubos coloridos conforme a quantidade aumenta.
+		if i == 1:
+			for _unidade in range(4):
+				prateleira.adicionar_produto("Arroz 5kg")
+
+
+func _criar_caixas() -> void:
+	for i in range(POSICOES_CAIXAS.size()):
+		var caixa = CaixaScript.new()
+		caixa.name = "CaixaEntrega%d" % (i + 1)
+		caixa.produto_nome = "Arroz 5kg"
+		caixa.quantidade = 6
+		caixa.position = POSICOES_CAIXAS[i]
+		caixa.rotation = Vector3(0.0, deg_to_rad(-12.0 + 24.0 * float(i)), 0.0)
+		add_child(caixa)
+
+
+func _criar_interface(jogador) -> void:
+	var canvas := CanvasLayer.new()
+	canvas.name = "HUD"
+	add_child(canvas)
+
+	# Mira: ponto branco centralizado com um contorno escuro para contraste.
+	var mira_fundo := ColorRect.new()
+	mira_fundo.name = "MiraFundo"
+	mira_fundo.color = Color(0.0, 0.0, 0.0, 0.55)
+	mira_fundo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_centralizar_controle(mira_fundo, Vector2(8.0, 8.0))
+	canvas.add_child(mira_fundo)
+
+	var mira := ColorRect.new()
+	mira.name = "Mira"
+	mira.color = Color.WHITE
+	mira.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_centralizar_controle(mira, Vector2(4.0, 4.0))
+	canvas.add_child(mira)
+
+	# Texto de ação exibido quando o jogador olha para um objeto interagível.
+	var prompt := Label.new()
+	prompt.name = "PromptAcao"
+	prompt.text = ""
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	prompt.anchor_left = 0.5
+	prompt.anchor_right = 0.5
+	prompt.anchor_top = 1.0
+	prompt.anchor_bottom = 1.0
+	prompt.offset_left = -320.0
+	prompt.offset_right = 320.0
+	prompt.offset_top = -90.0
+	prompt.offset_bottom = -45.0
+	prompt.add_theme_font_size_override("font_size", 20)
+	prompt.add_theme_color_override("font_outline_color", Color.BLACK)
+	prompt.add_theme_constant_override("outline_size", 5)
+	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(prompt)
+	_label_prompt = prompt
+
+	# Legenda de controles no canto superior esquerdo.
+	var ajuda := Label.new()
+	ajuda.name = "Ajuda"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir  |  G: soltar caixa  |  ESC: liberar mouse"
+	ajuda.position = Vector2(16.0, 12.0)
+	ajuda.add_theme_font_size_override("font_size", 16)
+	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)
+	ajuda.add_theme_constant_override("outline_size", 4)
+	ajuda.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(ajuda)
+
+	jogador.connect("prompt_atualizado", _ao_atualizar_prompt)
+
+
+func _centralizar_controle(controle: Control, tamanho: Vector2) -> void:
+	controle.anchor_left = 0.5
+	controle.anchor_right = 0.5
+	controle.anchor_top = 0.5
+	controle.anchor_bottom = 0.5
+	controle.offset_left = -tamanho.x * 0.5
+	controle.offset_right = tamanho.x * 0.5
+	controle.offset_top = -tamanho.y * 0.5
+	controle.offset_bottom = tamanho.y * 0.5
+
+
+func _ao_atualizar_prompt(texto: String) -> void:
+	if _label_prompt != null:
+		_label_prompt.text = texto
