@@ -321,6 +321,26 @@ func obter_preco(nome: String) -> float:
 	return PRECO_PADRAO_FALLBACK
 
 
+## Cópia dos preços atuais para o salvamento local.
+func obter_precos_para_save() -> Dictionary:
+	return _precos.duplicate(true)
+
+
+func obter_prateleiras_compradas() -> int:
+	return _prateleiras_compradas
+
+
+## Restaura preços e quantidade de prateleiras compradas a partir do save.
+func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int) -> void:
+	for chave in precos.keys():
+		var nome: String = str(chave)
+		if _precos.has(nome):
+			_precos[nome] = clampf(float(precos[chave]), PRECO_MINIMO, PRECO_MAXIMO)
+	_prateleiras_compradas = clampi(prateleiras_compradas, 0, posicoes_expansao.size())
+	_atualizar_precos_ui()
+	_atualizar_moveis_ui()
+
+
 func _comprar_caixa(nome: String, custo: float) -> void:
 	var gm = _obter_game_manager()
 	if gm == null:

@@ -38,10 +38,22 @@ const PONTO_SAIDA = Vector3(6.6, 0.0, 8.8)
 const INTERVALO_CLIENTE = 12.0
 const MAX_CLIENTES = 6
 
+# Estrutura física simples da loja (sem sombras dinâmicas).
+const ALTURA_PAREDE: float = 4.0
+const ESPESSURA_PAREDE: float = 0.4
+const X_PORTA_MIN: float = 3.4
+const X_PORTA_MAX: float = 7.4
+const ALTURA_PORTA: float = 2.8
+const COR_PAREDE: Color = Color(0.84, 0.82, 0.77)
+const COR_FACHADA: Color = Color(0.16, 0.35, 0.55)
+const COR_PLACA_FUNDO: Color = Color(0.08, 0.17, 0.30)
+
 var _label_prompt: Label
 var _label_dinheiro: Label
+var _label_tempo: Label
 var _game_manager = null
 var _timer_clientes: Timer
+var _jogador = null
 
 
 func _ready() -> void:
@@ -49,23 +61,29 @@ func _ready() -> void:
 	_criar_ambiente()
 	_criar_luz()
 	_criar_chao()
-	var jogador = _criar_jogador()
+	_criar_paredes()
+	_jogador = _criar_jogador()
 	_criar_prateleiras()
 	_criar_caixas()
 	_criar_caixa_registradora()
 	_criar_computador()
-	_criar_interface(jogador)
+	_aplicar_dados_salvos()
+	_criar_interface(_jogador)
 	_criar_timer_clientes()
-	_spawnar_cliente()
+	_game_manager.bloqueio_solicitado.connect(_ao_solicitar_bloqueio)
+	_game_manager.expediente_encerrado.connect(_ao_encerrar_expediente)
+	_game_manager.dia_iniciado.connect(_ao_iniciar_dia)
+	if bool(_game_manager.expediente_aberto):
+		_spawnar_cliente()
 
 
 func _criar_ambiente() -> void:
 	var ambiente := Environment.new()
 	ambiente.background_mode = Environment.BG_COLOR
-	ambiente.background_color = Color(0.55, 0.68, 0.8)
+	ambiente.background_color = Color(0.62, 0.78, 0.92)
 	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	ambiente.ambient_light_color = Color(0.7, 0.75, 0.85)
-	ambiente.ambient_light_energy = 0.7
+	ambiente.ambient_light_color = Color(0.82, 0.86, 0.92)
+	ambiente.ambient_light_energy = 0.85
 
 	var mundo := WorldEnvironment.new()
 	mundo.name = "Ambiente"
@@ -78,7 +96,8 @@ func _criar_luz() -> void:
 	luz.name = "LuzDirecional"
 	luz.shadow_enabled = false
 	luz.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
-	luz.light_energy = 1.1
+	luz.light_energy = 1.05
+	luz.light_color = Color(1.0, 0.97, 0.92)
 	add_child(luz)
 
 
@@ -99,6 +118,7 @@ func _criar_chao() -> void:
 	var box := BoxMesh.new()
 	box.size = Vector3(20.0, 1.0, 20.0)
 	malha.mesh = box
+	malha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.62, 0.65, 0.6)
 	material.roughness = 1.0
@@ -106,6 +126,101 @@ func _criar_chao() -> void:
 	chao.add_child(malha)
 
 	add_child(chao)
+
+
+func _criar_paredes() -> void:
+	var centro_y: float = ALTURA_PAREDE * 0.5
+
+	# Paredes externas (fundo, laterais e frente com vão para a porta).
+	_criar_parede("ParedeFundo", Vector3(20.4, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(0.0, centro_y, -10.0), COR_PAREDE)
+	_criar_parede("ParedeEsquerda", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(-10.0, centro_y, 0.0), COR_PAREDE)
+	_criar_parede("ParedeDireita", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(10.0, centro_y, 0.0), COR_PAREDE)
+
+	var largura_esquerda: float = X_PORTA_MIN - (-10.2)
+	var centro_esquerda: float = (-10.2 + X_PORTA_MIN) * 0.5
+	_criar_parede("ParedeFrenteEsquerda", Vector3(largura_esquerda, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_esquerda, centro_y, 10.0), COR_PAREDE)
+
+	var largura_direita: float = 10.2 - X_PORTA_MAX
+	var centro_direita: float = (X_PORTA_MAX + 10.2) * 0.5
+	_criar_parede("ParedeFrenteDireita", Vector3(largura_direita, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_direita, centro_y, 10.0), COR_PAREDE)
+
+	# Verga acima da porta (fecha o vão até o teto).
+	var largura_porta: float = X_PORTA_MAX - X_PORTA_MIN
+	var centro_porta: float = (X_PORTA_MIN + X_PORTA_MAX) * 0.5
+	var altura_verga: float = ALTURA_PAREDE - ALTURA_PORTA
+	_criar_parede("VergaPorta", Vector3(largura_porta, altura_verga, ESPESSURA_PAREDE), Vector3(centro_porta, ALTURA_PORTA + altura_verga * 0.5, 10.0), COR_PAREDE)
+
+	# Calçada externa em frente à porta de entrada/saída.
+	_criar_parede("CalcadaEntrada", Vector3(5.0, 0.4, 4.0), Vector3(centro_porta, -0.2, 12.0), Color(0.58, 0.60, 0.60))
+
+	# Moldura e faixas da fachada (apenas visuais).
+	_criar_decor("MolduraPortaEsquerda", Vector3(0.24, ALTURA_PORTA, ESPESSURA_PAREDE + 0.14), Vector3(X_PORTA_MIN - 0.12, ALTURA_PORTA * 0.5, 10.0), COR_FACHADA)
+	_criar_decor("MolduraPortaDireita", Vector3(0.24, ALTURA_PORTA, ESPESSURA_PAREDE + 0.14), Vector3(X_PORTA_MAX + 0.12, ALTURA_PORTA * 0.5, 10.0), COR_FACHADA)
+	_criar_decor("MolduraPortaTopo", Vector3(largura_porta + 0.48, 0.22, ESPESSURA_PAREDE + 0.14), Vector3(centro_porta, ALTURA_PORTA + 0.11, 10.0), COR_FACHADA)
+	_criar_decor("FaixaFachadaEsquerda", Vector3(largura_esquerda, 0.35, 0.06), Vector3(centro_esquerda, 2.0, 10.23), COR_FACHADA)
+	_criar_decor("FaixaFachadaDireita", Vector3(largura_direita, 0.35, 0.06), Vector3(centro_direita, 2.0, 10.23), COR_FACHADA)
+
+	# Placa "MEGASTORE" acima da porta (interna e externa).
+	var y_placa: float = 3.48
+	_criar_decor("PlacaFundoInterna", Vector3(5.2, 0.9, 0.08), Vector3(centro_porta, y_placa, 9.75), COR_PLACA_FUNDO)
+	_criar_decor("PlacaFundoExterna", Vector3(5.2, 0.9, 0.08), Vector3(centro_porta, y_placa, 10.25), COR_PLACA_FUNDO)
+	_criar_label_placa("PlacaMegastoreInterna", Vector3(centro_porta, y_placa, 9.69), 180.0)
+	_criar_label_placa("PlacaMegastoreExterna", Vector3(centro_porta, y_placa, 10.31), 0.0)
+
+
+func _criar_parede(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color) -> void:
+	var parede: StaticBody3D = StaticBody3D.new()
+	parede.name = nome
+	parede.position = posicao
+
+	var colisao: CollisionShape3D = CollisionShape3D.new()
+	colisao.name = "Colisao"
+	var forma: BoxShape3D = BoxShape3D.new()
+	forma.size = tamanho
+	colisao.shape = forma
+	parede.add_child(colisao)
+
+	var malha: MeshInstance3D = _criar_malha_box(tamanho, Vector3.ZERO, cor)
+	malha.name = "Malha"
+	parede.add_child(malha)
+
+	add_child(parede)
+
+
+func _criar_decor(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color) -> void:
+	var decor: MeshInstance3D = _criar_malha_box(tamanho, posicao, cor)
+	decor.name = nome
+	add_child(decor)
+
+
+func _criar_malha_box(tamanho: Vector3, posicao: Vector3, cor: Color) -> MeshInstance3D:
+	var malha: MeshInstance3D = MeshInstance3D.new()
+	var box: BoxMesh = BoxMesh.new()
+	box.size = tamanho
+	malha.mesh = box
+	malha.position = posicao
+	malha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.albedo_color = cor
+	material.roughness = 0.95
+	material.metallic = 0.0
+	malha.material_override = material
+	return malha
+
+
+func _criar_label_placa(nome: String, posicao: Vector3, rotacao_y_graus: float) -> void:
+	var placa: Label3D = Label3D.new()
+	placa.name = nome
+	placa.text = "MEGASTORE"
+	placa.font_size = 96
+	placa.pixel_size = 0.0075
+	placa.modulate = Color(1.0, 0.90, 0.45)
+	placa.outline_size = 8
+	placa.outline_modulate = Color(0.02, 0.05, 0.1, 0.9)
+	placa.double_sided = false
+	placa.position = posicao
+	placa.rotation_degrees = Vector3(0.0, rotacao_y_graus, 0.0)
+	add_child(placa)
 
 
 func _criar_jogador():
@@ -117,6 +232,7 @@ func _criar_jogador():
 
 
 func _criar_prateleiras() -> void:
+	var tem_save: bool = bool(_game_manager.save_carregado)
 	for i in range(POSICOES_PRATELEIRAS.size()):
 		var prateleira = PrateleiraScript.new()
 		prateleira.name = "Prateleira%d" % (i + 1)
@@ -125,9 +241,19 @@ func _criar_prateleiras() -> void:
 
 		# A segunda prateleira já vem com alguns produtos para demonstrar
 		# a geração dos cubos coloridos conforme a quantidade aumenta.
-		if i == 1:
+		if not tem_save and i == 1:
 			for _unidade in range(4):
 				prateleira.adicionar_produto("Arroz 5kg")
+
+	# Recria as prateleiras compradas no corredor de expansão.
+	if tem_save:
+		var quantidade_expansao: int = clampi(int(_game_manager.prateleiras_compradas_salvas), 0, POSICOES_EXPANSAO_PRATELEIRAS.size())
+		for j in range(quantidade_expansao):
+			var prateleira_exp = PrateleiraScript.new()
+			prateleira_exp.name = "Prateleira%d" % (POSICOES_PRATELEIRAS.size() + j + 1)
+			prateleira_exp.position = POSICOES_EXPANSAO_PRATELEIRAS[j]
+			prateleira_exp.rotation_degrees = Vector3(0.0, ROTACAO_EXPANSAO_GRAUS, 0.0)
+			add_child(prateleira_exp)
 
 
 func _criar_caixas() -> void:
@@ -164,6 +290,28 @@ func _criar_computador() -> void:
 	add_child(computador)
 
 
+func _aplicar_dados_salvos() -> void:
+	if not bool(_game_manager.save_carregado):
+		return
+
+	var computador = get_tree().get_first_node_in_group("computador")
+	if computador != null and computador.has_method("aplicar_dados_salvamento"):
+		computador.aplicar_dados_salvamento(_game_manager.precos_salvos, int(_game_manager.prateleiras_compradas_salvas))
+
+	var prateleiras: Array = get_tree().get_nodes_in_group("prateleira")
+	var estoques: Array = _game_manager.estoques_salvos
+	var total_restaurar: int = mini(prateleiras.size(), estoques.size())
+	for i in range(total_restaurar):
+		var prateleira = prateleiras[i]
+		var dados_estoque: Dictionary = estoques[i] as Dictionary
+		if prateleira.has_method("restaurar_estado"):
+			prateleira.restaurar_estado(
+				str(dados_estoque.get("produto", "")),
+				int(dados_estoque.get("quantidade", 0)),
+				float(dados_estoque.get("preco", 0.0))
+			)
+
+
 func _criar_timer_clientes() -> void:
 	_timer_clientes = Timer.new()
 	_timer_clientes.name = "TimerClientes"
@@ -172,10 +320,13 @@ func _criar_timer_clientes() -> void:
 	_timer_clientes.autostart = false
 	add_child(_timer_clientes)
 	_timer_clientes.timeout.connect(_spawnar_cliente)
-	_timer_clientes.start()
+	if bool(_game_manager.expediente_aberto):
+		_timer_clientes.start()
 
 
 func _spawnar_cliente() -> void:
+	if _game_manager == null or not bool(_game_manager.expediente_aberto):
+		return
 	if get_tree().get_nodes_in_group("clientes").size() >= MAX_CLIENTES:
 		return
 
@@ -240,10 +391,22 @@ func _criar_interface(jogador) -> void:
 	canvas.add_child(dinheiro_label)
 	_label_dinheiro = dinheiro_label
 
+	# Dia e hora do jogo ao lado do saldo.
+	var tempo_label := Label.new()
+	tempo_label.name = "Tempo"
+	tempo_label.position = Vector2(200.0, 11.0)
+	tempo_label.add_theme_font_size_override("font_size", 22)
+	tempo_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	tempo_label.add_theme_constant_override("outline_size", 5)
+	tempo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(tempo_label)
+	_label_tempo = tempo_label
+	_ao_atualizar_tempo(str(_game_manager.obter_texto_tempo()), not bool(_game_manager.expediente_aberto))
+
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  ESC: liberar mouse"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  F9: reiniciar save  |  ESC: liberar mouse"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -253,6 +416,55 @@ func _criar_interface(jogador) -> void:
 
 	jogador.connect("prompt_atualizado", _ao_atualizar_prompt)
 	_game_manager.connect("dinheiro_alterado", _ao_alterar_dinheiro)
+	_game_manager.connect("tempo_atualizado", _ao_atualizar_tempo)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey):
+		return
+	var tecla_evento: InputEventKey = event as InputEventKey
+	if not tecla_evento.pressed or tecla_evento.echo:
+		return
+	var tecla: int = tecla_evento.keycode
+	if tecla == 0:
+		tecla = tecla_evento.physical_keycode
+	if tecla == KEY_F9:
+		_reiniciar_save()
+		get_viewport().set_input_as_handled()
+
+
+func _reiniciar_save() -> void:
+	if _game_manager != null and _game_manager.has_method("reiniciar_save"):
+		_game_manager.reiniciar_save()
+	get_tree().reload_current_scene()
+
+
+func _ao_solicitar_bloqueio(bloqueado: bool) -> void:
+	if bloqueado:
+		for computador in get_tree().get_nodes_in_group("computador"):
+			if computador.has_method("fechar_sistema"):
+				computador.fechar_sistema()
+		for caixa in get_tree().get_nodes_in_group("caixa"):
+			if caixa.has_method("fechar_atendimento"):
+				caixa.fechar_atendimento()
+
+	if _jogador != null and is_instance_valid(_jogador) and _jogador.has_method("definir_bloqueado"):
+		_jogador.definir_bloqueado(bloqueado)
+	if bloqueado:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _ao_encerrar_expediente() -> void:
+	if _timer_clientes != null:
+		_timer_clientes.stop()
+
+
+func _ao_iniciar_dia(_dia: int) -> void:
+	if _timer_clientes != null:
+		_timer_clientes.start()
+	_spawnar_cliente()
 
 
 func _centralizar_controle(controle: Control, tamanho: Vector2) -> void:
@@ -274,6 +486,16 @@ func _ao_atualizar_prompt(texto: String) -> void:
 func _ao_alterar_dinheiro(novo_valor: float) -> void:
 	if _label_dinheiro != null:
 		_label_dinheiro.text = _formatar_dinheiro(novo_valor)
+
+
+func _ao_atualizar_tempo(texto: String, fechado: bool) -> void:
+	if _label_tempo == null:
+		return
+	_label_tempo.text = texto
+	if fechado:
+		_label_tempo.add_theme_color_override("font_color", Color(1.0, 0.62, 0.35))
+	else:
+		_label_tempo.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 
 
 func _formatar_dinheiro(valor: float) -> String:

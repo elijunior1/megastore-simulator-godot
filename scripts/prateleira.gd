@@ -133,6 +133,28 @@ func definir_preco(novo_preco: float) -> void:
 	_atualizar_label()
 
 
+## Estado atual da prateleira para o salvamento local.
+func obter_estado_salvamento() -> Dictionary:
+	return {
+		"produto": produto_aceito,
+		"quantidade": quantidade_atual,
+		"preco": preco_venda,
+	}
+
+
+## Restaura produto, estoque e preço a partir do save.
+func restaurar_estado(produto: String, quantidade: int, preco: float) -> void:
+	produto_aceito = produto if quantidade > 0 else ""
+	quantidade_atual = clampi(quantidade, 0, capacidade_maxima)
+	if quantidade_atual <= 0:
+		produto_aceito = ""
+	if preco > 0.0:
+		preco_venda = preco
+	elif not produto_aceito.is_empty():
+		preco_venda = _preco_atual_do_produto(produto_aceito)
+	_atualizar_produtos()
+
+
 func aceita_produto(nome: String) -> bool:
 	if quantidade_atual >= capacidade_maxima:
 		return false

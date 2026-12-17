@@ -1,15 +1,356 @@
 extends Node
-## Economia simples do jogo: guarda o saldo e avisa quando ele muda.
+## Economia, ciclo de dias (relógio da loja), resumo de lucro e salvamento local.
 
 signal dinheiro_alterado(novo_valor: float)
+signal tempo_atualizado(texto: String, fechado: bool)
+signal expediente_encerrado
+signal resumo_dia_exibido(dados: Dictionary)
+signal dia_iniciado(dia: int)
+signal bloqueio_solicitado(bloqueado: bool)
+
+const HORA_INICIO: float = 8.0
+const HORA_FIM: float = 21.0
+## 0.15 hora do jogo por segundo real: 13 horas de expediente duram ~87 segundos.
+const HORAS_POR_SEGUNDO: float = 0.15
+const CAMINHO_SAVE: String = "user://savegame.json"
+const INTERVALO_AUTOSAVE: float = 5.0
+const DINHEIRO_INICIAL: float = 100.0
+const MAX_PRATELEIRAS_TOTAL: int = 8
 
 var dinheiro: float = 100.0
+
+# Relógio / ciclo do dia.
+var dia_atual: int = 1
+var hora_atual: float = 8.0
+var expediente_aberto: bool = true
+
+# Estatísticas do dia atual.
+var receita_dia: float = 0.0
+var gastos_dia: float = 0.0
+var clientes_atendidos_dia: int = 0
+var custo_fixo_dia: float = 25.0
+
+# Dados carregados do save para o mundo reconstruir prateleiras e preços.
+var save_carregado: bool = false
+var precos_salvos: Dictionary = {}
+var prateleiras_compradas_salvas: int = 0
+var estoques_salvos: Array = []
+
+var _resumo_aberto: bool = false
+var _fim_do_dia_processado: bool = false
+var _tempo_autosave: float = 0.0
+var _ultimo_tempo_emitido: String = ""
+
+var _canvas_resumo: CanvasLayer = null
+var _label_resumo: Label = null
 
 
 func _ready() -> void:
 	add_to_group("game_manager")
+	_montar_interface_resumo()
+	if FileAccess.file_exists(CAMINHO_SAVE):
+		carregar_jogo()
+	_emitir_tempo(true)
+
+
+func _process(delta: float) -> void:
+	if _resumo_aberto:
+		return
+
+	if expediente_aberto:
+		hora_atual = minf(hora_atual + delta * HORAS_POR_SEGUNDO, HORA_FIM)
+		_emitir_tempo(false)
+		if hora_atual >= HORA_FIM:
+			expediente_aberto = false
+			_fim_do_dia_processado = false
+			_emitir_tempo(true)
+			expediente_encerrado.emit()
+	else:
+		if not _fim_do_dia_processado and _nao_ha_clientes_na_loja():
+			_encerrar_dia()
+
+	_tempo_autosave += delta
+	if _tempo_autosave >= INTERVALO_AUTOSAVE:
+		_tempo_autosave = 0.0
+		salvar_jogo()
 
 
 func adicionar_dinheiro(valor: float) -> void:
 	dinheiro += valor
+	if valor > 0.0:
+		receita_dia += valor
+	elif valor < 0.0:
+		gastos_dia += -valor
 	dinheiro_alterado.emit(dinheiro)
+
+
+func registrar_cliente_atendido() -> void:
+	clientes_atendidos_dia += 1
+
+
+func obter_hora_formatada() -> String:
+	var horas: int = int(floor(hora_atual))
+	var minutos: int = clampi(int(floor((hora_atual - float(horas)) * 60.0)), 0, 59)
+	return "%02d:%02d" % [horas, minutos]
+
+
+func obter_texto_tempo() -> String:
+	var texto: String = "Dia %d | Hora %s" % [dia_atual, obter_hora_formatada()]
+	if not expediente_aberto:
+		texto += " (Fechado)"
+	return texto
+
+
+func iniciar_proximo_dia() -> void:
+	if not _resumo_aberto:
+		return
+
+	_resumo_aberto = false
+	if _canvas_resumo != null:
+		_canvas_resumo.visible = false
+
+	dia_atual += 1
+	hora_atual = HORA_INICIO
+	receita_dia = 0.0
+	gastos_dia = 0.0
+	clientes_atendidos_dia = 0
+	expediente_aberto = true
+	_fim_do_dia_processado = false
+	_tempo_autosave = 0.0
+
+	_emitir_tempo(true)
+	salvar_jogo()
+
+	bloqueio_solicitado.emit(false)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	dia_iniciado.emit(dia_atual)
+
+
+func salvar_jogo() -> bool:
+	var precos: Dictionary = {}
+	var prateleiras_compradas: int = prateleiras_compradas_salvas
+	if is_inside_tree():
+		var computador: Node = get_tree().get_first_node_in_group("computador")
+		if computador != null and computador.has_method("obter_precos_para_save"):
+			precos = computador.obter_precos_para_save() as Dictionary
+		if computador != null and computador.has_method("obter_prateleiras_compradas"):
+			prateleiras_compradas = int(computador.obter_prateleiras_compradas())
+	if precos.is_empty() and not precos_salvos.is_empty():
+		precos = precos_salvos.duplicate(true)
+
+	var estoque_prateleiras: Array = []
+	if is_inside_tree():
+		for prateleira in get_tree().get_nodes_in_group("prateleira"):
+			if prateleira.has_method("obter_estado_salvamento"):
+				estoque_prateleiras.append(prateleira.obter_estado_salvamento())
+
+	var dados: Dictionary = {
+		"dinheiro": dinheiro,
+		"dia_atual": dia_atual,
+		"hora_atual": hora_atual,
+		"receita_dia": receita_dia,
+		"gastos_dia": gastos_dia,
+		"clientes_atendidos_dia": clientes_atendidos_dia,
+		"precos": precos,
+		"prateleiras_compradas": clampi(prateleiras_compradas, 0, MAX_PRATELEIRAS_TOTAL),
+		"estoque_prateleiras": estoque_prateleiras,
+	}
+
+	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.WRITE)
+	if arquivo == null:
+		push_warning("Não foi possível gravar o save em %s." % CAMINHO_SAVE)
+		return false
+	arquivo.store_string(JSON.stringify(dados, "\t"))
+	arquivo.close()
+	return true
+
+
+func carregar_jogo() -> bool:
+	if not FileAccess.file_exists(CAMINHO_SAVE):
+		return false
+
+	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.READ)
+	if arquivo == null:
+		return false
+	var conteudo: String = arquivo.get_as_text()
+	arquivo.close()
+
+	var resultado: Variant = JSON.parse_string(conteudo)
+	if typeof(resultado) != TYPE_DICTIONARY:
+		return false
+	var dados: Dictionary = resultado as Dictionary
+
+	dinheiro = float(dados.get("dinheiro", DINHEIRO_INICIAL))
+	dia_atual = maxi(int(dados.get("dia_atual", 1)), 1)
+	hora_atual = clampf(float(dados.get("hora_atual", HORA_INICIO)), HORA_INICIO, HORA_FIM)
+	receita_dia = maxf(float(dados.get("receita_dia", 0.0)), 0.0)
+	gastos_dia = maxf(float(dados.get("gastos_dia", 0.0)), 0.0)
+	clientes_atendidos_dia = maxi(int(dados.get("clientes_atendidos_dia", 0)), 0)
+
+	precos_salvos = {}
+	var precos_brutos: Variant = dados.get("precos", {})
+	if typeof(precos_brutos) == TYPE_DICTIONARY:
+		var dic_precos: Dictionary = precos_brutos as Dictionary
+		for chave in dic_precos.keys():
+			precos_salvos[str(chave)] = float(dic_precos[chave])
+
+	prateleiras_compradas_salvas = clampi(int(dados.get("prateleiras_compradas", 0)), 0, MAX_PRATELEIRAS_TOTAL)
+
+	estoques_salvos = []
+	var estoque_bruto: Variant = dados.get("estoque_prateleiras", [])
+	if typeof(estoque_bruto) == TYPE_ARRAY:
+		for item in (estoque_bruto as Array):
+			if typeof(item) == TYPE_DICTIONARY:
+				var dic_item: Dictionary = item as Dictionary
+				estoques_salvos.append({
+					"produto": str(dic_item.get("produto", "")),
+					"quantidade": int(dic_item.get("quantidade", 0)),
+					"preco": float(dic_item.get("preco", 0.0)),
+				})
+
+	expediente_aberto = hora_atual < HORA_FIM
+	_fim_do_dia_processado = false
+	_resumo_aberto = false
+	_tempo_autosave = 0.0
+	save_carregado = true
+	dinheiro_alterado.emit(dinheiro)
+	return true
+
+
+func reiniciar_save() -> void:
+	var diretorio: DirAccess = DirAccess.open("user://")
+	if diretorio != null and diretorio.file_exists("savegame.json"):
+		diretorio.remove("savegame.json")
+
+	dinheiro = DINHEIRO_INICIAL
+	dia_atual = 1
+	hora_atual = HORA_INICIO
+	receita_dia = 0.0
+	gastos_dia = 0.0
+	clientes_atendidos_dia = 0
+	expediente_aberto = true
+	_fim_do_dia_processado = false
+	_resumo_aberto = false
+	save_carregado = false
+	precos_salvos = {}
+	prateleiras_compradas_salvas = 0
+	estoques_salvos = []
+	_ultimo_tempo_emitido = ""
+
+
+func _nao_ha_clientes_na_loja() -> bool:
+	for cliente in get_tree().get_nodes_in_group("clientes"):
+		if is_instance_valid(cliente) and not cliente.is_queued_for_deletion():
+			return false
+	return true
+
+
+func _encerrar_dia() -> void:
+	_fim_do_dia_processado = true
+	_resumo_aberto = true
+
+	# Custo fixo do dia (energia/aluguel).
+	dinheiro -= custo_fixo_dia
+	dinheiro_alterado.emit(dinheiro)
+
+	var lucro_liquido: float = receita_dia - gastos_dia - custo_fixo_dia
+	if _label_resumo != null:
+		_label_resumo.text = (
+			"Dia: %d\n\n"
+			+ "Receita: R$ %.2f\n"
+			+ "Gastos: R$ %.2f\n"
+			+ "Custo Fixo: R$ %.2f\n"
+			+ "Lucro Líquido: R$ %.2f\n"
+			+ "Clientes Atendidos: %d"
+		) % [dia_atual, receita_dia, gastos_dia, custo_fixo_dia, lucro_liquido, clientes_atendidos_dia]
+	if _canvas_resumo != null:
+		_canvas_resumo.visible = true
+
+	bloqueio_solicitado.emit(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	resumo_dia_exibido.emit({
+		"dia": dia_atual,
+		"receita": receita_dia,
+		"gastos": gastos_dia,
+		"custo_fixo": custo_fixo_dia,
+		"lucro_liquido": lucro_liquido,
+		"clientes_atendidos": clientes_atendidos_dia,
+	})
+
+
+func _emitir_tempo(forcar: bool) -> void:
+	var texto: String = obter_texto_tempo()
+	if forcar or texto != _ultimo_tempo_emitido:
+		_ultimo_tempo_emitido = texto
+		tempo_atualizado.emit(texto, not expediente_aberto)
+
+
+func _montar_interface_resumo() -> void:
+	_canvas_resumo = CanvasLayer.new()
+	_canvas_resumo.name = "InterfaceResumoDia"
+	_canvas_resumo.layer = 20
+	_canvas_resumo.visible = false
+	add_child(_canvas_resumo)
+
+	var ui: Control = Control.new()
+	ui.name = "PainelResumo"
+	ui.mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas_resumo.add_child(ui)
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var fundo: ColorRect = ColorRect.new()
+	fundo.name = "Fundo"
+	fundo.color = Color(0.0, 0.0, 0.0, 0.65)
+	fundo.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui.add_child(fundo)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var centro: CenterContainer = CenterContainer.new()
+	centro.name = "Centro"
+	ui.add_child(centro)
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var painel: PanelContainer = PanelContainer.new()
+	painel.name = "Janela"
+	var estilo: StyleBoxFlat = StyleBoxFlat.new()
+	estilo.bg_color = Color(0.11, 0.13, 0.17, 0.97)
+	estilo.border_color = Color(1.0, 0.82, 0.35)
+	estilo.set_border_width_all(2)
+	estilo.set_corner_radius_all(10)
+	estilo.set_content_margin_all(26)
+	painel.add_theme_stylebox_override("panel", estilo)
+	centro.add_child(painel)
+
+	var coluna: VBoxContainer = VBoxContainer.new()
+	coluna.name = "Conteudo"
+	coluna.custom_minimum_size = Vector2(500.0, 0.0)
+	coluna.add_theme_constant_override("separation", 14)
+	painel.add_child(coluna)
+
+	var titulo: Label = Label.new()
+	titulo.name = "Titulo"
+	titulo.text = "Resumo do Dia"
+	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	titulo.add_theme_font_size_override("font_size", 30)
+	titulo.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
+	coluna.add_child(titulo)
+
+	coluna.add_child(HSeparator.new())
+
+	_label_resumo = Label.new()
+	_label_resumo.name = "Detalhes"
+	_label_resumo.text = ""
+	_label_resumo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_resumo.add_theme_font_size_override("font_size", 21)
+	_label_resumo.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	coluna.add_child(_label_resumo)
+
+	coluna.add_child(HSeparator.new())
+
+	var botao_proximo: Button = Button.new()
+	botao_proximo.name = "BotaoProximoDia"
+	botao_proximo.text = "Iniciar Próximo Dia"
+	botao_proximo.custom_minimum_size = Vector2(280.0, 48.0)
+	botao_proximo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	botao_proximo.pressed.connect(iniciar_proximo_dia)
+	coluna.add_child(botao_proximo)

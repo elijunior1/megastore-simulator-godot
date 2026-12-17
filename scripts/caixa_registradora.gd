@@ -183,6 +183,8 @@ func cobrar() -> bool:
 	var game_manager = _obter_game_manager()
 	if game_manager != null:
 		game_manager.adicionar_dinheiro(total)
+		if game_manager.has_method("registrar_cliente_atendido"):
+			game_manager.registrar_cliente_atendido()
 
 	remover_da_fila(cliente)
 	cliente.iniciar_saida()
@@ -600,6 +602,8 @@ func _finalizar_atendimento() -> void:
 	var game_manager = _obter_game_manager()
 	if game_manager != null and total_venda > 0.0:
 		game_manager.adicionar_dinheiro(total_venda)
+		if game_manager.has_method("registrar_cliente_atendido"):
+			game_manager.registrar_cliente_atendido()
 
 	remover_da_fila(cliente)
 	cliente.iniciar_saida()
