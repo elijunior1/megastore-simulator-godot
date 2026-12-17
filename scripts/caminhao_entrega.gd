@@ -18,10 +18,17 @@ const VELOCIDADE_PORTAS: float = 200.0
 const MAX_CAIXAS_POR_VIAGEM: int = 2
 const X_INICIO_RUA: float = -27.5
 const X_FIM_RUA: float = 28.5
+# Waypoints locais do entregador contornando o caminhão por fora (~1m da lateral).
 const POS_CABINE_LOCAL: Vector3 = Vector3(1.55, 0.0, -1.35)
-const POS_TRASEIRA_LOCAL: Vector3 = Vector3(-3.0, 0.0, 0.0)
+const WAYPOINT_LATERAL_CABINE: Vector3 = Vector3(1.55, 0.0, -2.15)
+const WAYPOINT_QUINA_TRASEIRA_BAU: Vector3 = Vector3(-3.55, 0.0, -2.15)
+const WAYPOINT_ATRAS_BAU: Vector3 = Vector3(-3.55, 0.0, 0.0)
+const POS_TRASEIRA_LOCAL: Vector3 = Vector3(-3.55, 0.0, 0.0)
+const LIMITE_LOCAL_CALCADA: float = -2.0
+const DISTANCIA_FRENTE_GRADE: float = 0.85
 const RAIO_OCUPACAO_SLOT: float = 0.42
-const OFFSET_ENTREGA_LOCAL: Vector3 = Vector3(0.0, 0.0, -0.45)
+# Aproximação pelo lado da rua (+Z no mundo), de frente para a grade de caixas.
+const OFFSET_APROXIMACAO_SLOT: Vector3 = Vector3(0.0, 0.0, 0.45)
 const ALTURA_CAIXA_DEPOSITADA: float = 0.17
 
 const CORES_PRODUTOS: Dictionary = {
@@ -49,21 +56,27 @@ var _velocidade_saida: float = 0.0
 var _carga_atual: Array[Dictionary] = []
 var _slot_alvo: int = -1
 var _caixas_entregues: int = 0
+## Lista ordenada de pontos de passagem atuais do entregador (coordenadas locais).
+var waypoints: Array[Vector3] = []
 
 var _visual: Node3D
 var _porta_esq: Node3D
 var _porta_dir: Node3D
 var _entregador: Node3D
 var _caixas_maos: Array[MeshInstance3D] = []
+var _colisao_caminhao: StaticBody3D
+var _corpos_colisao: Array[CollisionObject3D] = []
 
 
 func _ready() -> void:
 	add_to_group("caminhao_entrega")
 	_resolver_posicoes_zona()
 	_montar_caminhao()
+	_montar_colisoes()
 	_montar_entregador()
 	_entregador.visible = false
 	_aplicar_portas()
+	_definir_colisao_ativa(false)
 	visible = false
 
 
@@ -137,17 +150,24 @@ func _mudar_estado(novo_estado: int) -> void:
 			_entregador.rotation = Vector3.ZERO
 			_carga_atual.clear()
 			_atualizar_caixas_maos()
+			_definir_rota_cabine_ate_atras()
 		Estado.PEGANDO_CAIXAS:
+			waypoints.clear()
 			_iniciar_carga()
 		Estado.INDO_DESCARGA:
 			_slot_alvo = -1
+			waypoints.clear()
 		Estado.VOLTANDO_BAU:
 			_slot_alvo = -1
+			_definir_rota_ate_atras()
+		Estado.FECHANDO_E_SAINDO:
+			_definir_rota_ate_atras()
 
 
 func _iniciar_chegada() -> void:
 	_mudar_estado(Estado.CHEGANDO)
 	visible = true
+	_definir_colisao_ativa(true)
 	position = Vector3(X_INICIO_RUA, 0.0, ponto_parada.z)
 	_angulo_portas = 0.0
 	_aplicar_portas()
@@ -171,7 +191,7 @@ func _processar_chegando(delta: float) -> void:
 
 func _processar_abrindo_porta(delta: float) -> void:
 	if _fase == 0:
-		if _mover_entregador(POS_TRASEIRA_LOCAL, delta):
+		if _mover_entregador_waypoints(delta):
 			_fase = 1
 		return
 	if _atualizar_portas(delta, true):
@@ -207,10 +227,8 @@ func _processar_indo_descarga(delta: float) -> void:
 			_slot_alvo = _encontrar_slot_livre()
 			if _slot_alvo < 0:
 				return
-		var pos_slot: Vector3 = _obter_posicao_slot(_slot_alvo)
-		var alvo_local: Vector3 = to_local(pos_slot + OFFSET_ENTREGA_LOCAL)
-		alvo_local.y = 0.0
-		if _mover_entregador(alvo_local, delta):
+			_definir_rota_ate_slot(_slot_alvo)
+		if _mover_entregador_waypoints(delta):
 			_fase = 1
 			_tempo_estado = 0.0
 		return
@@ -229,7 +247,7 @@ func _processar_indo_descarga(delta: float) -> void:
 
 
 func _processar_voltando_bau(delta: float) -> void:
-	if not _mover_entregador(POS_TRASEIRA_LOCAL, delta):
+	if not _mover_entregador_waypoints(delta):
 		return
 	if fila_pedidos.is_empty():
 		_mudar_estado(Estado.FECHANDO_E_SAINDO)
@@ -240,7 +258,7 @@ func _processar_voltando_bau(delta: float) -> void:
 func _processar_fechando_saindo(delta: float) -> void:
 	match _fase:
 		0:
-			if _mover_entregador(POS_TRASEIRA_LOCAL, delta):
+			if _mover_entregador_waypoints(delta):
 				if not fila_pedidos.is_empty():
 					_mudar_estado(Estado.PEGANDO_CAIXAS)
 				else:
@@ -251,11 +269,13 @@ func _processar_fechando_saindo(delta: float) -> void:
 				estado = Estado.ABRINDO_PORTA
 				_fase = 1
 				_tempo_estado = 0.0
+				waypoints.clear()
 				return
 			if _atualizar_portas(delta, false):
 				_fase = 2
+				_definir_rota_inversa_cabine()
 		2:
-			if _mover_entregador(POS_CABINE_LOCAL, delta):
+			if _mover_entregador_waypoints(delta):
 				_entregador.visible = false
 				_fase = 3
 				_velocidade_saida = 0.0
@@ -268,6 +288,7 @@ func _processar_fechando_saindo(delta: float) -> void:
 
 func _ocultar_caminhao() -> void:
 	visible = false
+	_definir_colisao_ativa(false)
 	estado = Estado.OCULTO
 	_fase = 0
 	_tempo_estado = 0.0
@@ -276,6 +297,7 @@ func _ocultar_caminhao() -> void:
 	_entregador.visible = false
 	_carga_atual.clear()
 	_atualizar_caixas_maos()
+	waypoints.clear()
 
 
 func _atualizar_portas(delta: float, abrir: bool) -> bool:
@@ -292,19 +314,91 @@ func _aplicar_portas() -> void:
 		_porta_dir.rotation_degrees = Vector3(0.0, _angulo_portas, 0.0)
 
 
-func _mover_entregador(alvo_local: Vector3, delta: float) -> bool:
-	var atual: Vector3 = _entregador.position
-	var alvo: Vector3 = Vector3(alvo_local.x, 0.0, alvo_local.z)
-	var diferenca: Vector3 = alvo - atual
-	var distancia: float = diferenca.length()
-	if distancia <= TOLERANCIA_ENTREGADOR:
-		_entregador.position = alvo
-		return true
-	var passo: float = minf(VELOCIDADE_ENTREGADOR * delta, distancia)
-	_entregador.position = atual + diferenca.normalized() * passo
-	var alvo_rot: float = atan2(-diferenca.x, -diferenca.z)
-	_entregador.rotation.y = lerp_angle(_entregador.rotation.y, alvo_rot, clampf(delta * 10.0, 0.0, 1.0))
-	return false
+func _mover_entregador_waypoints(delta: float) -> bool:
+	while not waypoints.is_empty():
+		var alvo_local: Vector3 = waypoints[0]
+		var alvo: Vector3 = Vector3(alvo_local.x, 0.0, alvo_local.z)
+		var atual: Vector3 = _entregador.position
+		var diferenca: Vector3 = alvo - atual
+		var distancia: float = diferenca.length()
+		if distancia <= TOLERANCIA_ENTREGADOR:
+			_entregador.position = alvo
+			waypoints.remove_at(0)
+			continue
+		var passo: float = minf(VELOCIDADE_ENTREGADOR * delta, distancia)
+		_entregador.position = atual + diferenca.normalized() * passo
+		_girar_entregador_para_direcao(diferenca, delta)
+		return false
+	return true
+
+
+func _girar_entregador_para_direcao(diferenca: Vector3, delta: float) -> void:
+	# Equivalente a look_at apenas no eixo Y, com interpolação suave.
+	var direcao_plana: Vector3 = Vector3(diferenca.x, 0.0, diferenca.z)
+	if direcao_plana.length_squared() < 0.000001:
+		return
+	var direcao_normalizada: Vector3 = direcao_plana.normalized()
+	var origem_global: Vector3 = _entregador.global_position
+	var transform_alvo: Transform3D = _entregador.global_transform.looking_at(origem_global + direcao_normalizada, Vector3.UP)
+	var alvo_y: float = transform_alvo.basis.get_euler().y
+	var atual_y: float = _entregador.global_rotation.y
+	var suave_y: float = lerp_angle(atual_y, alvo_y, clampf(delta * 10.0, 0.0, 1.0))
+	_entregador.global_rotation = Vector3(0.0, suave_y, 0.0)
+
+
+func _ponto_livre_calcada_local() -> Vector3:
+	if posicoes_descarga.is_empty():
+		return Vector3(-1.9, 0.0, -2.6)
+	var soma_x: float = 0.0
+	var maior_z: float = -9999.0
+	for registro in posicoes_descarga:
+		var posicao: Vector3 = registro
+		soma_x += posicao.x
+		maior_z = maxf(maior_z, posicao.z)
+	var centro_x: float = soma_x / float(posicoes_descarga.size())
+	var ponto_mundo: Vector3 = Vector3(centro_x, 0.0, maior_z + DISTANCIA_FRENTE_GRADE)
+	var ponto_local: Vector3 = to_local(ponto_mundo)
+	ponto_local.y = 0.0
+	return ponto_local
+
+
+func _definir_rota_cabine_ate_atras() -> void:
+	waypoints.clear()
+	waypoints.append(WAYPOINT_LATERAL_CABINE)
+	waypoints.append(WAYPOINT_QUINA_TRASEIRA_BAU)
+	waypoints.append(POS_TRASEIRA_LOCAL)
+
+
+func _definir_rota_ate_atras() -> void:
+	waypoints.clear()
+	if _entregador.position.z < LIMITE_LOCAL_CALCADA:
+		waypoints.append(_ponto_livre_calcada_local())
+		waypoints.append(WAYPOINT_QUINA_TRASEIRA_BAU)
+	waypoints.append(POS_TRASEIRA_LOCAL)
+
+
+func _definir_rota_ate_slot(indice_slot: int) -> void:
+	var pos_slot: Vector3 = _obter_posicao_slot(indice_slot)
+	var alvo_mundo: Vector3 = pos_slot + OFFSET_APROXIMACAO_SLOT
+	var alvo_local: Vector3 = to_local(alvo_mundo)
+	alvo_local.y = 0.0
+	waypoints.clear()
+	if _entregador.position.z > LIMITE_LOCAL_CALCADA:
+		waypoints.append(WAYPOINT_QUINA_TRASEIRA_BAU)
+		waypoints.append(_ponto_livre_calcada_local())
+	waypoints.append(alvo_local)
+
+
+func _definir_rota_inversa_cabine() -> void:
+	var rota_ida: Array[Vector3] = [
+		POS_CABINE_LOCAL,
+		WAYPOINT_LATERAL_CABINE,
+		WAYPOINT_QUINA_TRASEIRA_BAU,
+		POS_TRASEIRA_LOCAL,
+	]
+	waypoints.clear()
+	for i in range(rota_ida.size() - 1, -1, -1):
+		waypoints.append(rota_ida[i])
 
 
 func _obter_posicao_slot(indice: int) -> Vector3:
@@ -472,6 +566,57 @@ func _montar_caminhao() -> void:
 	_criar_box(_porta_dir, "PainelPortaDir", Vector3(0.07, 1.86, 0.98), Vector3(0.0, 0.0, -0.49), cor_porta)
 	_criar_box(_porta_dir, "TravessaPortaDir", Vector3(0.09, 0.1, 0.98), Vector3(0.0, 0.55, -0.49), cor_cabine)
 	_criar_box(_porta_dir, "PuxadorPortaDir", Vector3(0.11, 0.22, 0.06), Vector3(-0.02, -0.05, -0.88), cor_escura)
+
+
+func _montar_colisoes() -> void:
+	_colisao_caminhao = StaticBody3D.new()
+	_colisao_caminhao.name = "ColisaoCaminhao"
+	add_child(_colisao_caminhao)
+	_corpos_colisao.append(_colisao_caminhao)
+
+	# Cabine e chassi (bloqueiam jogador e objetos).
+	_criar_forma_colisao(_colisao_caminhao, Vector3(1.58, 1.25, 0.0), Vector3(1.45, 1.55, 1.95), "ColisaoCabine")
+	_criar_forma_colisao(_colisao_caminhao, Vector3(0.1, 0.45, 0.0), Vector3(4.7, 0.5, 1.85), "ColisaoChassi")
+
+	# Baú em casca (laterais, teto, piso e frente), com a abertura traseira livre.
+	_criar_forma_colisao(_colisao_caminhao, Vector3(-0.75, 0.66, 0.0), Vector3(3.0, 0.08, 2.05), "ColisaoBauPiso")
+	_criar_forma_colisao(_colisao_caminhao, Vector3(-0.75, 2.58, 0.0), Vector3(3.0, 0.08, 2.05), "ColisaoBauTeto")
+	_criar_forma_colisao(_colisao_caminhao, Vector3(-0.75, 1.62, -0.985), Vector3(3.0, 2.0, 0.08), "ColisaoBauLateralEsq")
+	_criar_forma_colisao(_colisao_caminhao, Vector3(-0.75, 1.62, 0.985), Vector3(3.0, 2.0, 0.08), "ColisaoBauLateralDir")
+	_criar_forma_colisao(_colisao_caminhao, Vector3(0.71, 1.62, 0.0), Vector3(0.08, 2.0, 2.05), "ColisaoBauFrente")
+
+	# Portas traseiras com colisão própria, girando junto com os pivôs.
+	_criar_colisao_porta(_porta_esq, "ColisaoPortaEsquerda", Vector3(0.0, 0.0, 0.49), Vector3(0.09, 1.86, 0.98))
+	_criar_colisao_porta(_porta_dir, "ColisaoPortaDireita", Vector3(0.0, 0.0, -0.49), Vector3(0.09, 1.86, 0.98))
+
+
+func _criar_forma_colisao(corpo: CollisionObject3D, posicao: Vector3, tamanho: Vector3, nome: String) -> void:
+	var colisao: CollisionShape3D = CollisionShape3D.new()
+	colisao.name = nome
+	var forma: BoxShape3D = BoxShape3D.new()
+	forma.size = tamanho
+	colisao.shape = forma
+	colisao.position = posicao
+	corpo.add_child(colisao)
+
+
+func _criar_colisao_porta(porta: Node3D, nome: String, posicao_painel: Vector3, tamanho: Vector3) -> void:
+	var corpo: AnimatableBody3D = AnimatableBody3D.new()
+	corpo.name = nome
+	corpo.position = posicao_painel
+	corpo.sync_to_physics = true
+	porta.add_child(corpo)
+	_criar_forma_colisao(corpo, Vector3.ZERO, tamanho, "Colisao")
+	_corpos_colisao.append(corpo)
+
+
+func _definir_colisao_ativa(ativa: bool) -> void:
+	var camada: int = 1 if ativa else 0
+	for corpo in _corpos_colisao:
+		if corpo == null or not is_instance_valid(corpo):
+			continue
+		corpo.collision_layer = camada
+		corpo.collision_mask = 0
 
 
 func _montar_entregador() -> void:

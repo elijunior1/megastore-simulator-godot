@@ -212,10 +212,12 @@ func _criar_zona_descarga() -> Array:
 		COR_PISO_ZONA
 	)
 
-	# Placa "ZONA DE DESCARGA" voltada para a loja/calçada.
-	_criar_decor("FundoPlacaZona", Vector3(4.2, 0.86, 0.08), Vector3(ZONA_DESCARGA_CENTRO.x, 1.35, 15.05), Color(0.10, 0.15, 0.22))
-	_criar_decor("PostePlacaZonaEsq", Vector3(0.10, 0.95, 0.10), Vector3(-4.2, 0.475, 15.05), Color(0.30, 0.32, 0.36))
-	_criar_decor("PostePlacaZonaDir", Vector3(0.10, 0.95, 0.10), Vector3(-0.8, 0.475, 15.05), Color(0.30, 0.32, 0.36))
+	# Placa "ZONA DE DESCARGA" na borda de fundo (lado da loja) da marcação
+	# amarela, fora do caminho entre a rua e as posições da grade de caixas.
+	var z_placa: float = ZONA_DESCARGA_CENTRO.z - 1.75
+	_criar_decor("FundoPlacaZona", Vector3(4.2, 0.86, 0.08), Vector3(ZONA_DESCARGA_CENTRO.x, 1.35, z_placa), Color(0.10, 0.15, 0.22))
+	_criar_poste_placa_zona("PostePlacaZonaEsq", Vector3(ZONA_DESCARGA_CENTRO.x - 1.7, 0.475, z_placa))
+	_criar_poste_placa_zona("PostePlacaZonaDir", Vector3(ZONA_DESCARGA_CENTRO.x + 1.7, 0.475, z_placa))
 
 	var placa: Label3D = Label3D.new()
 	placa.name = "PlacaZonaDescarga"
@@ -225,11 +227,31 @@ func _criar_zona_descarga() -> Array:
 	placa.modulate = Color(1.0, 0.86, 0.22)
 	placa.outline_size = 10
 	placa.outline_modulate = Color(0.02, 0.04, 0.08, 0.95)
-	placa.position = Vector3(ZONA_DESCARGA_CENTRO.x, 1.35, 15.0)
-	placa.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	placa.double_sided = true
+	placa.position = Vector3(ZONA_DESCARGA_CENTRO.x, 1.35, z_placa + 0.05)
+	placa.rotation_degrees = Vector3.ZERO
 	add_child(placa)
 
 	return posicoes
+
+
+func _criar_poste_placa_zona(nome: String, posicao: Vector3) -> void:
+	var poste: StaticBody3D = StaticBody3D.new()
+	poste.name = nome
+	poste.position = posicao
+
+	var colisao: CollisionShape3D = CollisionShape3D.new()
+	colisao.name = "ColisaoPoste"
+	var forma: BoxShape3D = BoxShape3D.new()
+	forma.size = Vector3(0.08, 0.95, 0.08)
+	colisao.shape = forma
+	poste.add_child(colisao)
+
+	var malha: MeshInstance3D = _criar_malha_box(Vector3(0.10, 0.95, 0.10), Vector3.ZERO, Color(0.30, 0.32, 0.36))
+	malha.name = "Malha"
+	poste.add_child(malha)
+
+	add_child(poste)
 
 
 func _criar_paredes() -> void:
