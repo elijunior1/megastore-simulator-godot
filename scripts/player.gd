@@ -190,8 +190,11 @@ func _interagir() -> void:
 		# Abre a interface de gestão (compras e preços).
 		alvo.abrir_sistema(self)
 	elif alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar"):
-		# Cobra o cliente que estiver esperando no balcão.
-		alvo.cobrar()
+		# Abre a tela de atendimento do caixa (ou cobra direto se não houver interface).
+		if alvo.has_method("abrir_atendimento"):
+			alvo.abrir_atendimento(self)
+		else:
+			alvo.cobrar()
 	elif caixa_na_mao == null:
 		# Pega uma caixa de entrega que esteja na mira.
 		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):

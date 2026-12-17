@@ -1,6 +1,6 @@
 extends CharacterBody3D
-## Cliente simples: pega um produto em uma prateleira com estoque,
-## vai até o caixa, espera ser cobrado e sai da loja.
+## Cliente simples: pega de 1 a 3 produtos em prateleiras com estoque,
+## vai até o caixa, espera ser atendido e sai da loja.
 
 enum Estado { INDO_PRATELEIRA, INDO_CAIXA, AGUARDANDO_CAIXA, SEM_ESTOQUE, SAINDO }
 
@@ -23,11 +23,14 @@ const CORES = [
 
 var estado: int = Estado.INDO_PRATELEIRA
 var itens: Array = []
+## Forma de pagamento sorteada para este cliente: "Cartão" ou "Dinheiro".
+var forma_pagamento: String = "Cartão"
 
 var _prateleira_alvo = null
 var _caixa = null
 var _usando_corredor := false
 var _tempo_sem_estoque := 0.0
+var _itens_desejados: int = 1
 
 
 func _ready() -> void:
@@ -36,6 +39,8 @@ func _ready() -> void:
 	# e o movimento em linha reta não depende de colisões físicas.
 	collision_layer = 2
 	collision_mask = 0
+	forma_pagamento = "Cartão" if randi() % 2 == 0 else "Dinheiro"
+	_itens_desejados = randi_range(1, 3)
 	_montar_corpo()
 	_montar_colisao()
 	if not _escolher_prateleira():
@@ -73,7 +78,10 @@ func _escolher_prateleira() -> bool:
 func _processar_indo_prateleira(delta: float) -> void:
 	if _prateleira_alvo == null or not is_instance_valid(_prateleira_alvo):
 		if not _escolher_prateleira():
-			_entrar_em_espera_sem_estoque()
+			if tem_itens():
+				_ir_para_caixa()
+			else:
+				_entrar_em_espera_sem_estoque()
 			return
 
 	var alvo: Vector3 = _prateleira_alvo.to_global(Vector3(0.0, 0.0, ALCANCE_PRATELEIRA))
@@ -87,9 +95,17 @@ func _processar_indo_prateleira(delta: float) -> void:
 			"nome": str(resultado.get("nome", "")),
 			"preco": float(resultado.get("preco", 0.0)),
 		})
-		_ir_para_caixa()
+		# Continua comprando até completar o total sorteado (1 a 3 itens).
+		if itens.size() >= _itens_desejados:
+			_ir_para_caixa()
+		elif not _escolher_prateleira():
+			# Acabou o estoque: vai ao caixa com o que já pegou.
+			_ir_para_caixa()
 	elif not _escolher_prateleira():
-		_entrar_em_espera_sem_estoque()
+		if tem_itens():
+			_ir_para_caixa()
+		else:
+			_entrar_em_espera_sem_estoque()
 
 
 func _ir_para_caixa() -> void:

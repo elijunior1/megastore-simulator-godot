@@ -1,5 +1,6 @@
 extends StaticBody3D
-## Balcão com caixa registradora. Organiza a fila de clientes e cobra o cliente atual.
+## Balcão com caixa registradora. Organiza a fila de clientes e abre a tela de
+## atendimento: pagamento em Cartão (teclado numérico) ou Dinheiro (cálculo de troco).
 
 const TAMANHO_BALCAO = Vector3(1.8, 1.0, 0.8)
 const TAMANHO_REGISTRADORA = Vector3(0.55, 0.35, 0.45)
@@ -8,17 +9,50 @@ const POSICAO_FRENTE_LOCAL = Vector3(0.0, 0.0, 0.95)
 const ESPACO_FILA = 0.85
 const PONTO_APROXIMACAO_LOCAL = Vector3(0.0, 0.0, 3.6)
 
+const NOTAS_ENTREGA = [20.0, 50.0, 100.0]
+const NOTAS_TROCO = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
+const NOMES_NOTAS_TROCO = ["R$ 1", "R$ 2", "R$ 5", "R$ 10", "R$ 20", "R$ 50"]
+const TOLERANCIA_VALOR = 0.005
+const MAX_DIGITOS_CARTAO = 6
+
 # Cliente que está na frente da fila (pode ainda estar caminhando até o balcão).
 var cliente_atual = null
 
 var _fila: Array = []
 var _game_manager = null
 
+# Estado da tela de atendimento.
+var _atendimento_aberto: bool = false
+var _jogador = null
+var _cliente_atendido = null
+var _forma_pagamento: String = "Cartão"
+var _total: float = 0.0
+var _entregue: float = 0.0
+var _troco_necessario: float = 0.0
+var _troco_selecionado: float = 0.0
+var _entrada_cartao: String = ""
+
+# Nós da interface.
+var _canvas: CanvasLayer
+var _ui: Control
+var _lista_itens: VBoxContainer
+var _label_total: Label
+var _label_forma: Label
+var _secao_cartao: VBoxContainer
+var _label_valor_digitado: Label
+var _secao_dinheiro: VBoxContainer
+var _label_entregue: Label
+var _label_troco_necessario: Label
+var _label_troco_selecionado: Label
+var _botao_confirmar_dinheiro: Button
+var _label_status: Label
+
 
 func _ready() -> void:
 	add_to_group("caixa")
 	_garantir_estrutura()
 	_garantir_colisao()
+	_montar_interface()
 
 
 func _garantir_estrutura() -> void:
@@ -126,6 +160,8 @@ func ponto_aproximacao() -> Vector3:
 
 func pode_cobrar() -> bool:
 	_limpar_fila_invalida()
+	if _atendimento_aberto:
+		return false
 	if cliente_atual == null:
 		return false
 	if not cliente_atual.tem_itens():
@@ -133,7 +169,7 @@ func pode_cobrar() -> bool:
 	return bool(cliente_atual.esta_no_balcao())
 
 
-## Cobra o cliente que está esperando na frente do balcão.
+## Cobrança direta, sem interface (mantida para compatibilidade e testes).
 func cobrar() -> bool:
 	_limpar_fila_invalida()
 	if not pode_cobrar():
@@ -171,3 +207,405 @@ func _limpar_fila_invalida() -> void:
 		cliente_atual = null
 	if cliente_atual == null and not _fila.is_empty():
 		cliente_atual = _fila[0]
+
+
+func _criar_rotulo(texto: String, tamanho_fonte: int, cor: Color) -> Label:
+	var label: Label = Label.new()
+	label.text = texto
+	label.add_theme_font_size_override("font_size", tamanho_fonte)
+	label.add_theme_color_override("font_color", cor)
+	return label
+
+
+func _criar_botao(texto: String, minimo: Vector2) -> Button:
+	var botao: Button = Button.new()
+	botao.text = texto
+	botao.custom_minimum_size = minimo
+	return botao
+
+
+func _montar_interface() -> void:
+	_canvas = CanvasLayer.new()
+	_canvas.name = "InterfaceCaixa"
+	_canvas.layer = 10
+	_canvas.visible = false
+	add_child(_canvas)
+
+	_ui = Control.new()
+	_ui.name = "PainelAtendimento"
+	_ui.mouse_filter = Control.MOUSE_FILTER_STOP
+	_canvas.add_child(_ui)
+	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var fundo: ColorRect = ColorRect.new()
+	fundo.name = "Fundo"
+	fundo.color = Color(0.0, 0.0, 0.0, 0.55)
+	fundo.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ui.add_child(fundo)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var centro: CenterContainer = CenterContainer.new()
+	centro.name = "Centro"
+	_ui.add_child(centro)
+	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var painel: PanelContainer = PanelContainer.new()
+	painel.name = "Janela"
+	var estilo: StyleBoxFlat = StyleBoxFlat.new()
+	estilo.bg_color = Color(0.11, 0.13, 0.17, 0.97)
+	estilo.border_color = Color(0.35, 0.75, 0.55)
+	estilo.set_border_width_all(2)
+	estilo.set_corner_radius_all(10)
+	estilo.set_content_margin_all(24)
+	painel.add_theme_stylebox_override("panel", estilo)
+	centro.add_child(painel)
+
+	var coluna: VBoxContainer = VBoxContainer.new()
+	coluna.name = "Conteudo"
+	coluna.custom_minimum_size = Vector2(560.0, 0.0)
+	coluna.add_theme_constant_override("separation", 10)
+	painel.add_child(coluna)
+
+	var titulo: Label = _criar_rotulo("Caixa Registradora - Atendimento", 26, Color(1.0, 0.88, 0.35))
+	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(titulo)
+
+	var titulo_itens: Label = _criar_rotulo("Itens da Compra", 17, Color(0.75, 0.80, 0.88))
+	titulo_itens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(titulo_itens)
+
+	_lista_itens = VBoxContainer.new()
+	_lista_itens.add_theme_constant_override("separation", 2)
+	coluna.add_child(_lista_itens)
+
+	coluna.add_child(HSeparator.new())
+
+	_label_total = _criar_rotulo("Total a Pagar: R$ 0.00", 24, Color(1.0, 0.88, 0.35))
+	_label_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(_label_total)
+
+	_label_forma = _criar_rotulo("Forma de pagamento: Cartão", 19, Color(0.68, 0.95, 0.70))
+	_label_forma.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(_label_forma)
+
+	coluna.add_child(HSeparator.new())
+
+	_montar_secao_cartao(coluna)
+	_montar_secao_dinheiro(coluna)
+
+	coluna.add_child(HSeparator.new())
+
+	_label_status = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
+	_label_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	coluna.add_child(_label_status)
+
+	var botao_sair: Button = _criar_botao("Sair do Caixa [ESC]", Vector2(220.0, 44.0))
+	botao_sair.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	botao_sair.pressed.connect(fechar_atendimento)
+	coluna.add_child(botao_sair)
+
+
+func _montar_secao_cartao(coluna: VBoxContainer) -> void:
+	_secao_cartao = VBoxContainer.new()
+	_secao_cartao.name = "SecaoCartao"
+	_secao_cartao.add_theme_constant_override("separation", 8)
+	coluna.add_child(_secao_cartao)
+
+	_label_valor_digitado = _criar_rotulo("Valor digitado: R$ 0.00", 22, Color(1.0, 1.0, 1.0))
+	_label_valor_digitado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_secao_cartao.add_child(_label_valor_digitado)
+
+	var teclado: GridContainer = GridContainer.new()
+	teclado.name = "TecladoNumerico"
+	teclado.columns = 3
+	teclado.add_theme_constant_override("h_separation", 8)
+	teclado.add_theme_constant_override("v_separation", 8)
+	teclado.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_secao_cartao.add_child(teclado)
+
+	for numero in range(1, 10):
+		var texto_numero: String = str(numero)
+		var botao_numero: Button = _criar_botao(texto_numero, Vector2(130.0, 46.0))
+		botao_numero.pressed.connect(_ao_digitar_digito.bind(texto_numero))
+		teclado.add_child(botao_numero)
+
+	var botao_limpar: Button = _criar_botao("Limpar", Vector2(130.0, 46.0))
+	botao_limpar.pressed.connect(_ao_limpar_cartao)
+	teclado.add_child(botao_limpar)
+
+	var botao_zero: Button = _criar_botao("0", Vector2(130.0, 46.0))
+	botao_zero.pressed.connect(_ao_digitar_digito.bind("0"))
+	teclado.add_child(botao_zero)
+
+	var botao_confirmar: Button = _criar_botao("Confirmar", Vector2(130.0, 46.0))
+	botao_confirmar.pressed.connect(_ao_confirmar_cartao)
+	teclado.add_child(botao_confirmar)
+
+
+func _montar_secao_dinheiro(coluna: VBoxContainer) -> void:
+	_secao_dinheiro = VBoxContainer.new()
+	_secao_dinheiro.name = "SecaoDinheiro"
+	_secao_dinheiro.add_theme_constant_override("separation", 8)
+	coluna.add_child(_secao_dinheiro)
+
+	_label_entregue = _criar_rotulo("Cliente entregou: R$ 0.00", 19, Color(1.0, 1.0, 1.0))
+	_label_entregue.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_secao_dinheiro.add_child(_label_entregue)
+
+	_label_troco_necessario = _criar_rotulo("Troco Necessário: R$ 0.00", 20, Color(1.0, 0.88, 0.35))
+	_label_troco_necessario.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_secao_dinheiro.add_child(_label_troco_necessario)
+
+	_label_troco_selecionado = _criar_rotulo("Troco Selecionado: R$ 0.00", 20, Color(0.68, 0.95, 0.70))
+	_label_troco_selecionado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_secao_dinheiro.add_child(_label_troco_selecionado)
+
+	var grade_notas: GridContainer = GridContainer.new()
+	grade_notas.name = "GradeNotas"
+	grade_notas.columns = 3
+	grade_notas.add_theme_constant_override("h_separation", 8)
+	grade_notas.add_theme_constant_override("v_separation", 8)
+	grade_notas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_secao_dinheiro.add_child(grade_notas)
+
+	for i in range(NOTAS_TROCO.size()):
+		var valor_nota: float = float(NOTAS_TROCO[i])
+		var texto_nota: String = str(NOMES_NOTAS_TROCO[i])
+		var botao_nota: Button = _criar_botao(texto_nota, Vector2(160.0, 44.0))
+		botao_nota.pressed.connect(_adicionar_troco.bind(valor_nota))
+		grade_notas.add_child(botao_nota)
+
+	var botao_zerar: Button = _criar_botao("Zerar Troco", Vector2(200.0, 42.0))
+	botao_zerar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	botao_zerar.pressed.connect(_ao_zerar_troco)
+	_secao_dinheiro.add_child(botao_zerar)
+
+	_botao_confirmar_dinheiro = _criar_botao("Confirmar Pagamento", Vector2(260.0, 46.0))
+	_botao_confirmar_dinheiro.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_botao_confirmar_dinheiro.pressed.connect(_ao_confirmar_dinheiro)
+	_secao_dinheiro.add_child(_botao_confirmar_dinheiro)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not _atendimento_aberto:
+		return
+	if not (event is InputEventKey):
+		return
+	var tecla_evento: InputEventKey = event as InputEventKey
+	if not tecla_evento.pressed or tecla_evento.echo:
+		return
+	var tecla: int = tecla_evento.keycode
+	if tecla == 0:
+		tecla = tecla_evento.physical_keycode
+	if tecla == KEY_ESCAPE or event.is_action_pressed("ui_cancel"):
+		fechar_atendimento()
+		get_viewport().set_input_as_handled()
+
+
+## Abre a tela de atendimento para o cliente que está esperando no balcão.
+## Retorna true se a tela foi aberta.
+func abrir_atendimento(player_ref: Node) -> bool:
+	if _atendimento_aberto:
+		return false
+	_limpar_fila_invalida()
+	if not pode_cobrar():
+		return false
+
+	var cliente = cliente_atual
+	var total_cliente: float = float(cliente.valor_total())
+	if total_cliente <= 0.0:
+		return false
+
+	_cliente_atendido = cliente
+	_jogador = player_ref
+	_total = total_cliente
+
+	# Forma de pagamento sorteada para o cliente (Cartão ou Dinheiro).
+	var forma_sorteada = cliente.get("forma_pagamento")
+	_forma_pagamento = ""
+	if typeof(forma_sorteada) == TYPE_STRING:
+		_forma_pagamento = str(forma_sorteada)
+	if _forma_pagamento != "Cartão" and _forma_pagamento != "Dinheiro":
+		_forma_pagamento = "Cartão" if randi() % 2 == 0 else "Dinheiro"
+
+	_entrada_cartao = ""
+	_troco_selecionado = 0.0
+	_entregue = _calcular_nota_entregue(_total)
+	_troco_necessario = maxf(_entregue - _total, 0.0)
+
+	_preencher_atendimento(cliente)
+	_atendimento_aberto = true
+	if _jogador != null and is_instance_valid(_jogador) and _jogador.has_method("definir_bloqueado"):
+		_jogador.definir_bloqueado(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _canvas != null:
+		_canvas.visible = true
+	return true
+
+
+## Fecha a tela sem finalizar o cliente (botão "Sair do Caixa" ou ESC).
+func fechar_atendimento() -> void:
+	if not _atendimento_aberto:
+		return
+	_atendimento_aberto = false
+	if _canvas != null:
+		_canvas.visible = false
+	if _jogador != null and is_instance_valid(_jogador) and _jogador.has_method("definir_bloqueado"):
+		_jogador.definir_bloqueado(false)
+	_jogador = null
+	_cliente_atendido = null
+	_entrada_cartao = ""
+	_troco_selecionado = 0.0
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _preencher_atendimento(cliente) -> void:
+	if _lista_itens != null:
+		for filho in _lista_itens.get_children():
+			_lista_itens.remove_child(filho)
+			filho.queue_free()
+
+		var itens: Array = cliente.itens
+		for item in itens:
+			var nome: String = str(item.get("nome", "Produto"))
+			var preco: float = float(item.get("preco", 0.0))
+			var linha: Label = _criar_rotulo("%s — R$ %.2f" % [nome, preco], 17, Color(0.92, 0.94, 0.98))
+			linha.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_lista_itens.add_child(linha)
+
+	if _label_total != null:
+		_label_total.text = "Total a Pagar: R$ %.2f" % _total
+	if _label_forma != null:
+		_label_forma.text = "Forma de pagamento: %s" % _forma_pagamento
+
+	var pagamento_cartao: bool = _forma_pagamento == "Cartão"
+	if _secao_cartao != null:
+		_secao_cartao.visible = pagamento_cartao
+	if _secao_dinheiro != null:
+		_secao_dinheiro.visible = not pagamento_cartao
+
+	_atualizar_ui_cartao()
+	_atualizar_ui_dinheiro()
+
+	if pagamento_cartao:
+		_definir_status("Digite o valor exato da compra e clique em Confirmar.")
+	else:
+		_definir_status("Selecione as notas e moedas para formar o troco necessário.")
+
+
+func _atualizar_ui_cartao() -> void:
+	if _label_valor_digitado == null:
+		return
+	var valor_digitado: float = 0.0
+	if not _entrada_cartao.is_empty():
+		valor_digitado = float(int(_entrada_cartao))
+	_label_valor_digitado.text = "Valor digitado: R$ %.2f" % valor_digitado
+
+
+func _atualizar_ui_dinheiro() -> void:
+	if _label_entregue != null:
+		_label_entregue.text = "Cliente entregou: R$ %.2f" % _entregue
+	if _label_troco_necessario != null:
+		_label_troco_necessario.text = "Troco Necessário: R$ %.2f" % _troco_necessario
+	if _label_troco_selecionado != null:
+		_label_troco_selecionado.text = "Troco Selecionado: R$ %.2f" % _troco_selecionado
+	if _botao_confirmar_dinheiro != null:
+		_botao_confirmar_dinheiro.disabled = absf(_troco_selecionado - _troco_necessario) > TOLERANCIA_VALOR
+
+
+func _ao_digitar_digito(digito: String) -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+		return
+	if _entrada_cartao.length() >= MAX_DIGITOS_CARTAO:
+		return
+	if _entrada_cartao == "0":
+		_entrada_cartao = ""
+	_entrada_cartao += digito
+	_atualizar_ui_cartao()
+	_definir_status("")
+
+
+func _ao_limpar_cartao() -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+		return
+	_entrada_cartao = ""
+	_atualizar_ui_cartao()
+	_definir_status("Valor apagado. Digite novamente o valor da compra.")
+
+
+func _ao_confirmar_cartao() -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+		return
+	if _entrada_cartao.is_empty():
+		_definir_status("Digite o valor da compra antes de confirmar.")
+		return
+	var valor_digitado: float = float(int(_entrada_cartao))
+	if absf(valor_digitado - _total) > TOLERANCIA_VALOR:
+		_definir_status("Valor incorreto. O total a pagar é R$ %.2f." % _total)
+		return
+	_finalizar_atendimento()
+
+
+func _adicionar_troco(valor: float) -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+		return
+	_troco_selecionado += valor
+	_atualizar_ui_dinheiro()
+	var diferenca: float = _troco_necessario - _troco_selecionado
+	if absf(diferenca) <= TOLERANCIA_VALOR:
+		_definir_status("Troco correto! Clique em Confirmar Pagamento.")
+	elif diferenca > 0.0:
+		_definir_status("Ainda faltam R$ %.2f no troco." % diferenca)
+	else:
+		_definir_status("O troco passou do necessário em R$ %.2f. Use Zerar Troco." % (-diferenca))
+
+
+func _ao_zerar_troco() -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+		return
+	_troco_selecionado = 0.0
+	_atualizar_ui_dinheiro()
+	if _troco_necessario <= TOLERANCIA_VALOR:
+		_definir_status("Troco correto! Clique em Confirmar Pagamento.")
+	else:
+		_definir_status("Troco zerado. Selecione R$ %.2f." % _troco_necessario)
+
+
+func _ao_confirmar_dinheiro() -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+		return
+	if absf(_troco_selecionado - _troco_necessario) > TOLERANCIA_VALOR:
+		_definir_status("Troco incorreto. O troco necessário é R$ %.2f." % _troco_necessario)
+		return
+	_finalizar_atendimento()
+
+
+## Menor nota de R$ 20, R$ 50 ou R$ 100 que cobre o total (acima de R$ 100, múltiplo de 100).
+func _calcular_nota_entregue(total: float) -> float:
+	for nota in NOTAS_ENTREGA:
+		var valor_nota: float = float(nota)
+		if total <= valor_nota + TOLERANCIA_VALOR:
+			return valor_nota
+	return ceil((total - TOLERANCIA_VALOR) / 100.0) * 100.0
+
+
+func _finalizar_atendimento() -> void:
+	var cliente = _cliente_atendido
+	if cliente == null or not is_instance_valid(cliente):
+		fechar_atendimento()
+		return
+
+	var total_venda: float = _total
+	var game_manager = _obter_game_manager()
+	if game_manager != null and total_venda > 0.0:
+		game_manager.adicionar_dinheiro(total_venda)
+
+	remover_da_fila(cliente)
+	cliente.iniciar_saida()
+	fechar_atendimento()
+
+
+func _definir_status(texto: String) -> void:
+	if _label_status != null:
+		_label_status.text = texto

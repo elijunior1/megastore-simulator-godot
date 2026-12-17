@@ -3,6 +3,7 @@ extends StaticBody3D
 ## encomendar caixas de produtos e ajustar os preços de venda.
 
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
+const PrateleiraScript = preload("res://scripts/prateleira.gd")
 
 const CATALOGO = [
 	{"nome": "Arroz 5kg", "custo": 45.0, "preco": 15.0},
@@ -16,6 +17,8 @@ const PRECO_MAXIMO = 999.0
 const PRECO_PADRAO_FALLBACK = 15.0
 const SLOTS_ENTREGA = 8
 const ESPACO_ENTREGA = 0.55
+const CUSTO_PRATELEIRA = 80.0
+const MAX_PRATELEIRAS = 8
 
 const TAMANHO_MESA = Vector3(1.6, 0.8, 0.8)
 const ALTURA_MESA = 0.8
@@ -27,6 +30,10 @@ const TAMANHO_TECLADO = Vector3(0.55, 0.04, 0.2)
 
 ## Onde as caixas compradas aparecem (definido pelo mundo).
 @export var ponto_entrega: Vector3 = Vector3(8.3, 0.4, 6.0)
+## Posições dos novos corredores onde as prateleiras compradas são instaladas.
+@export var posicoes_expansao: Array = []
+## Rotação (em graus no eixo Y) das prateleiras da expansão.
+@export var rotacao_expansao_graus: float = 90.0
 
 var _aberto: bool = false
 var _jogador = null
@@ -34,11 +41,14 @@ var _game_manager = null
 var _precos: Dictionary = {}
 var _labels_preco: Dictionary = {}
 var _entregas_realizadas: int = 0
+var _prateleiras_compradas: int = 0
 
 var _canvas: CanvasLayer
 var _ui: Control
 var _label_saldo: Label
 var _label_status: Label
+var _label_moveis: Label
+var _botao_prateleira: Button
 
 
 func _ready() -> void:
@@ -49,6 +59,7 @@ func _ready() -> void:
 	_garantir_colisao()
 	_montar_interface()
 	_atualizar_precos_ui()
+	_atualizar_moveis_ui()
 
 
 func _garantir_estrutura() -> void:
@@ -156,6 +167,8 @@ func _montar_interface() -> void:
 		coluna.add_child(_criar_linha_produto(produto))
 
 	coluna.add_child(HSeparator.new())
+	coluna.add_child(_criar_secao_expansao())
+	coluna.add_child(HSeparator.new())
 
 	_label_status = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
 	_label_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -227,6 +240,32 @@ func _criar_linha_produto(produto: Dictionary) -> HBoxContainer:
 	return linha
 
 
+func _criar_secao_expansao() -> VBoxContainer:
+	var secao: VBoxContainer = VBoxContainer.new()
+	secao.name = "SecaoMoveis"
+	secao.add_theme_constant_override("separation", 6)
+
+	secao.add_child(_criar_rotulo("Móveis / Expansão", 22, Color(1.0, 0.88, 0.35)))
+
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 10)
+	secao.add_child(linha)
+
+	_label_moveis = _criar_rotulo("Nova Prateleira — R$ %.2f\nPrateleiras na loja: 0/%d" % [CUSTO_PRATELEIRA, MAX_PRATELEIRAS], 16, Color(0.88, 0.92, 1.0))
+	_label_moveis.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label_moveis.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha.add_child(_label_moveis)
+
+	_botao_prateleira = Button.new()
+	_botao_prateleira.text = "Comprar Nova Prateleira"
+	_botao_prateleira.custom_minimum_size = Vector2(220.0, 42.0)
+	_botao_prateleira.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_prateleira.pressed.connect(_comprar_prateleira)
+	linha.add_child(_botao_prateleira)
+
+	return secao
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _aberto:
 		return
@@ -254,7 +293,8 @@ func abrir_sistema(player_ref: Node) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_atualizar_saldo()
 	_atualizar_precos_ui()
-	_definir_status("Escolha uma caixa para encomendar ou ajuste os preços com - e +.")
+	_atualizar_moveis_ui()
+	_definir_status("Encomende caixas, ajuste preços ou compre uma nova prateleira.")
 	if _canvas != null:
 		_canvas.visible = true
 
@@ -317,6 +357,56 @@ func _spawnar_caixa(nome: String) -> void:
 	var deslocamento: Vector3 = Vector3(ESPACO_ENTREGA * float(coluna_slot), 0.0, ESPACO_ENTREGA * float(linha_slot))
 	caixa.position = ponto_entrega + deslocamento
 	pai.add_child(caixa)
+
+
+func _comprar_prateleira() -> void:
+	var gm = _obter_game_manager()
+	if gm == null:
+		_definir_status("Sistema de economia indisponível.")
+		return
+
+	var total_prateleiras: int = get_tree().get_nodes_in_group("prateleira").size()
+	if total_prateleiras >= MAX_PRATELEIRAS or _prateleiras_compradas >= posicoes_expansao.size():
+		_definir_status("Limite de %d prateleiras na loja atingido." % MAX_PRATELEIRAS)
+		_atualizar_moveis_ui()
+		return
+
+	var pai: Node = get_parent()
+	if pai == null:
+		pai = get_tree().current_scene
+	if pai == null:
+		_definir_status("Não foi possível instalar a prateleira agora.")
+		return
+
+	var saldo: float = float(gm.dinheiro)
+	if saldo + 0.001 < CUSTO_PRATELEIRA:
+		_definir_status("Saldo insuficiente para comprar uma Nova Prateleira (faltam R$ %.2f)." % (CUSTO_PRATELEIRA - saldo))
+		return
+
+	gm.adicionar_dinheiro(-CUSTO_PRATELEIRA)
+
+	var prateleira = PrateleiraScript.new()
+	prateleira.name = "Prateleira%d" % (total_prateleiras + 1)
+	var posicao_slot: Vector3 = posicoes_expansao[_prateleiras_compradas]
+	prateleira.position = Vector3(posicao_slot.x, posicao_slot.y, posicao_slot.z)
+	prateleira.rotation_degrees = Vector3(0.0, rotacao_expansao_graus, 0.0)
+	_prateleiras_compradas += 1
+	pai.add_child(prateleira)
+
+	_atualizar_saldo()
+	_atualizar_moveis_ui()
+	_definir_status("Nova prateleira instalada no corredor de expansão (%d/%d na loja)." % [total_prateleiras + 1, MAX_PRATELEIRAS])
+
+
+func _atualizar_moveis_ui() -> void:
+	if _label_moveis == null:
+		return
+	var total: int = 0
+	if is_inside_tree():
+		total = get_tree().get_nodes_in_group("prateleira").size()
+	_label_moveis.text = "Nova Prateleira — R$ %.2f\nPrateleiras na loja: %d/%d" % [CUSTO_PRATELEIRA, total, MAX_PRATELEIRAS]
+	if _botao_prateleira != null:
+		_botao_prateleira.disabled = total >= MAX_PRATELEIRAS
 
 
 func _alterar_preco(nome: String, delta: float) -> void:

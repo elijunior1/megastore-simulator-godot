@@ -21,7 +21,16 @@ const POSICOES_PRATELEIRAS = [
 ]
 const POSICOES_CAIXAS = [Vector3(-0.8, 0.4, 1.6), Vector3(0.8, 0.4, 1.6)]
 const POSICAO_CAIXA_REGISTRADORA = Vector3(4.6, 0.0, 3.0)
-const POSICAO_COMPUTADOR = Vector3(-5.0, 0.0, 3.0)
+# Computador no canto frontal esquerdo, sem bloquear o caminho até o corredor de expansão.
+const POSICAO_COMPUTADOR = Vector3(-5.2, 0.0, 6.6)
+# Novo corredor de prateleiras ao longo da parede esquerda (voltadas para o centro da loja).
+const POSICOES_EXPANSAO_PRATELEIRAS = [
+	Vector3(-8.8, 0.0, 4.4),
+	Vector3(-8.8, 0.0, 1.9),
+	Vector3(-8.8, 0.0, -0.6),
+	Vector3(-8.8, 0.0, -3.1),
+]
+const ROTACAO_EXPANSAO_GRAUS = 90.0
 # Área de entrega do lado de fora, à direita da entrada.
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 const PONTO_ENTRADA = Vector3(4.4, 0.0, 8.6)
@@ -150,6 +159,8 @@ func _criar_computador() -> void:
 	computador.name = "Computador"
 	computador.position = POSICAO_COMPUTADOR
 	computador.ponto_entrega = PONTO_ENTREGA_CAIXAS
+	computador.posicoes_expansao = POSICOES_EXPANSAO_PRATELEIRAS
+	computador.rotacao_expansao_graus = ROTACAO_EXPANSAO_GRAUS
 	add_child(computador)
 
 
