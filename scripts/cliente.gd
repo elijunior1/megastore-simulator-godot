@@ -63,9 +63,10 @@ func _physics_process(delta: float) -> void:
 
 func _escolher_prateleira() -> bool:
 	var disponiveis: Array = []
-	for prateleira in get_tree().get_nodes_in_group("prateleira"):
-		if int(prateleira.quantidade_atual) > 0:
-			disponiveis.append(prateleira)
+	for grupo in ["prateleira", "geladeira"]:
+		for movel in get_tree().get_nodes_in_group(str(grupo)):
+			if int(movel.quantidade_atual) > 0:
+				disponiveis.append(movel)
 
 	if disponiveis.is_empty():
 		_prateleira_alvo = null

@@ -202,8 +202,8 @@ func _interagir() -> void:
 			caixa_na_mao.pegar(ponto_mao)
 			if raycast != null:
 				raycast.add_exception(caixa_na_mao)
-	elif alvo != null and alvo.is_in_group("prateleira") and alvo.has_method("adicionar_produto"):
-		# Transfere uma unidade da caixa para a prateleira.
+	elif _eh_movel_estoque(alvo) and alvo.has_method("adicionar_produto"):
+		# Transfere uma unidade da caixa para a prateleira ou geladeira.
 		var nome: String = caixa_na_mao.produto_nome
 		if alvo.adicionar_produto(nome):
 			caixa_na_mao.quantidade -= 1
@@ -272,14 +272,15 @@ func _atualizar_prompt() -> void:
 		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
 			texto = "[E] Pegar Caixa"
 	else:
-		if alvo != null and alvo.is_in_group("prateleira"):
+		if _eh_movel_estoque(alvo):
+			var eh_geladeira: bool = alvo.is_in_group("geladeira")
 			var aceita := true
 			if alvo.has_method("aceita_produto"):
 				aceita = bool(alvo.aceita_produto(caixa_na_mao.produto_nome))
 			if aceita:
-				texto = "[E] Abastecer Prateleira"
+				texto = "[E] Abastecer Geladeira" if eh_geladeira else "[E] Abastecer Prateleira"
 			elif alvo.quantidade_atual >= alvo.capacidade_maxima:
-				texto = "Prateleira cheia"
+				texto = "Geladeira cheia" if eh_geladeira else "Prateleira cheia"
 			else:
 				texto = "Produto incompatível"
 		else:
@@ -288,3 +289,12 @@ func _atualizar_prompt() -> void:
 	if texto != _prompt_atual:
 		_prompt_atual = texto
 		prompt_atualizado.emit(texto)
+
+
+func _eh_movel_estoque(alvo: Variant) -> bool:
+	if alvo == null:
+		return false
+	var objeto: Object = alvo as Object
+	if objeto == null:
+		return false
+	return objeto.is_in_group("prateleira") or objeto.is_in_group("geladeira")

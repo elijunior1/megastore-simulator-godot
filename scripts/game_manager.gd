@@ -16,6 +16,9 @@ const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
 const DINHEIRO_INICIAL: float = 100.0
 const MAX_PRATELEIRAS_TOTAL: int = 8
+const MAX_GELADEIRAS_TOTAL: int = 3
+const CUSTO_FIXO_BASE: float = 25.0
+const CUSTO_FIXO_OPERADOR: float = 40.0
 
 var dinheiro: float = 100.0
 
@@ -29,12 +32,15 @@ var receita_dia: float = 0.0
 var gastos_dia: float = 0.0
 var clientes_atendidos_dia: int = 0
 var custo_fixo_dia: float = 25.0
+var operador_contratado: bool = false
 
-# Dados carregados do save para o mundo reconstruir prateleiras e preços.
+# Dados carregados do save para o mundo reconstruir móveis e preços.
 var save_carregado: bool = false
 var precos_salvos: Dictionary = {}
 var prateleiras_compradas_salvas: int = 0
 var estoques_salvos: Array = []
+var geladeiras_compradas_salvas: int = 0
+var estoques_geladeiras_salvos: Array = []
 
 var _resumo_aberto: bool = false
 var _fim_do_dia_processado: bool = false
@@ -88,6 +94,12 @@ func registrar_cliente_atendido() -> void:
 	clientes_atendidos_dia += 1
 
 
+## Atualiza o status do operador de caixa e o custo fixo diário correspondente.
+func definir_operador_contratado(contratado: bool) -> void:
+	operador_contratado = contratado
+	custo_fixo_dia = CUSTO_FIXO_BASE + (CUSTO_FIXO_OPERADOR if contratado else 0.0)
+
+
 func obter_hora_formatada() -> String:
 	var horas: int = int(floor(hora_atual))
 	var minutos: int = clampi(int(floor((hora_atual - float(horas)) * 60.0)), 0, 59)
@@ -129,20 +141,27 @@ func iniciar_proximo_dia() -> void:
 func salvar_jogo() -> bool:
 	var precos: Dictionary = {}
 	var prateleiras_compradas: int = prateleiras_compradas_salvas
+	var geladeiras_compradas: int = geladeiras_compradas_salvas
 	if is_inside_tree():
 		var computador: Node = get_tree().get_first_node_in_group("computador")
 		if computador != null and computador.has_method("obter_precos_para_save"):
 			precos = computador.obter_precos_para_save() as Dictionary
 		if computador != null and computador.has_method("obter_prateleiras_compradas"):
 			prateleiras_compradas = int(computador.obter_prateleiras_compradas())
+		if computador != null and computador.has_method("obter_geladeiras_compradas"):
+			geladeiras_compradas = int(computador.obter_geladeiras_compradas())
 	if precos.is_empty() and not precos_salvos.is_empty():
 		precos = precos_salvos.duplicate(true)
 
 	var estoque_prateleiras: Array = []
+	var estoque_geladeiras: Array = []
 	if is_inside_tree():
 		for prateleira in get_tree().get_nodes_in_group("prateleira"):
 			if prateleira.has_method("obter_estado_salvamento"):
 				estoque_prateleiras.append(prateleira.obter_estado_salvamento())
+		for geladeira in get_tree().get_nodes_in_group("geladeira"):
+			if geladeira.has_method("obter_estado_salvamento"):
+				estoque_geladeiras.append(geladeira.obter_estado_salvamento())
 
 	var dados: Dictionary = {
 		"dinheiro": dinheiro,
@@ -154,6 +173,9 @@ func salvar_jogo() -> bool:
 		"precos": precos,
 		"prateleiras_compradas": clampi(prateleiras_compradas, 0, MAX_PRATELEIRAS_TOTAL),
 		"estoque_prateleiras": estoque_prateleiras,
+		"geladeiras_compradas": clampi(geladeiras_compradas, 0, MAX_GELADEIRAS_TOTAL),
+		"estoque_geladeiras": estoque_geladeiras,
+		"operador_contratado": operador_contratado,
 	}
 
 	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.WRITE)
@@ -208,6 +230,22 @@ func carregar_jogo() -> bool:
 					"preco": float(dic_item.get("preco", 0.0)),
 				})
 
+	geladeiras_compradas_salvas = clampi(int(dados.get("geladeiras_compradas", 0)), 0, MAX_GELADEIRAS_TOTAL)
+	estoques_geladeiras_salvos = []
+	var estoque_geladeiras_bruto: Variant = dados.get("estoque_geladeiras", [])
+	if typeof(estoque_geladeiras_bruto) == TYPE_ARRAY:
+		for item in (estoque_geladeiras_bruto as Array):
+			if typeof(item) == TYPE_DICTIONARY:
+				var dic_geladeira: Dictionary = item as Dictionary
+				estoques_geladeiras_salvos.append({
+					"produto": str(dic_geladeira.get("produto", "")),
+					"quantidade": int(dic_geladeira.get("quantidade", 0)),
+					"preco": float(dic_geladeira.get("preco", 0.0)),
+				})
+
+	operador_contratado = bool(dados.get("operador_contratado", false))
+	custo_fixo_dia = CUSTO_FIXO_BASE + (CUSTO_FIXO_OPERADOR if operador_contratado else 0.0)
+
 	expediente_aberto = hora_atual < HORA_FIM
 	_fim_do_dia_processado = false
 	_resumo_aberto = false
@@ -228,6 +266,8 @@ func reiniciar_save() -> void:
 	receita_dia = 0.0
 	gastos_dia = 0.0
 	clientes_atendidos_dia = 0
+	operador_contratado = false
+	custo_fixo_dia = CUSTO_FIXO_BASE
 	expediente_aberto = true
 	_fim_do_dia_processado = false
 	_resumo_aberto = false
@@ -235,6 +275,8 @@ func reiniciar_save() -> void:
 	precos_salvos = {}
 	prateleiras_compradas_salvas = 0
 	estoques_salvos = []
+	geladeiras_compradas_salvas = 0
+	estoques_geladeiras_salvos = []
 	_ultimo_tempo_emitido = ""
 
 

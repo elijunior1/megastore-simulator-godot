@@ -6,9 +6,12 @@ const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
 const PrateleiraScript = preload("res://scripts/prateleira.gd")
 
 const CATALOGO = [
-	{"nome": "Arroz 5kg", "custo": 45.0, "preco": 15.0},
-	{"nome": "Feijão 1kg", "custo": 24.0, "preco": 8.0},
-	{"nome": "Café 500g", "custo": 36.0, "preco": 12.0},
+	{"nome": "Arroz 5kg", "custo": 45.0, "preco": 15.0, "categoria": "secos"},
+	{"nome": "Feijão 1kg", "custo": 24.0, "preco": 8.0, "categoria": "secos"},
+	{"nome": "Café 500g", "custo": 36.0, "preco": 12.0, "categoria": "secos"},
+	{"nome": "Óleo 900ml", "custo": 30.0, "preco": 10.0, "categoria": "secos"},
+	{"nome": "Leite 1L", "custo": 21.0, "preco": 7.0, "categoria": "frios"},
+	{"nome": "Refrigerante 2L", "custo": 27.0, "preco": 9.0, "categoria": "frios"},
 ]
 const UNIDADES_POR_CAIXA = 6
 const PASSO_PRECO = 1.0
@@ -22,6 +25,10 @@ const QTD_MINIMA_CAIXAS = 1
 const QTD_MAXIMA_CAIXAS = 10
 const CUSTO_PRATELEIRA = 80.0
 const MAX_PRATELEIRAS = 8
+const CUSTO_GELADEIRA = 150.0
+const MAX_GELADEIRAS = 3
+const CUSTO_OPERADOR = 250.0
+const CUSTO_FIXO_OPERADOR = 40.0
 
 const TAMANHO_MESA = Vector3(1.6, 0.8, 0.8)
 const ALTURA_MESA = 0.8
@@ -37,6 +44,8 @@ const TAMANHO_TECLADO = Vector3(0.55, 0.04, 0.2)
 @export var posicoes_expansao: Array = []
 ## Rotação (em graus no eixo Y) das prateleiras da expansão.
 @export var rotacao_expansao_graus: float = 90.0
+## Posições onde as geladeiras de bebidas compradas são instaladas.
+@export var posicoes_geladeiras: Array = []
 
 var _aberto: bool = false
 var _jogador = null
@@ -50,6 +59,8 @@ var _botoes_menos_qtd: Dictionary = {}
 var _botoes_mais_qtd: Dictionary = {}
 var _entregas_realizadas: int = 0
 var _prateleiras_compradas: int = 0
+var _geladeiras_compradas: int = 0
+var _operador_contratado: bool = false
 
 var _canvas: CanvasLayer
 var _ui: Control
@@ -57,6 +68,10 @@ var _label_saldo: Label
 var _label_status: Label
 var _label_moveis: Label
 var _botao_prateleira: Button
+var _label_geladeiras: Label
+var _botao_geladeira: Button
+var _label_operador: Label
+var _botao_operador: Button
 
 
 func _ready() -> void:
@@ -70,6 +85,7 @@ func _ready() -> void:
 	_montar_interface()
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
+	_atualizar_funcionarios_ui()
 
 
 func _garantir_estrutura() -> void:
@@ -153,14 +169,14 @@ func _montar_interface() -> void:
 	estilo.border_color = Color(0.35, 0.55, 0.75)
 	estilo.set_border_width_all(2)
 	estilo.set_corner_radius_all(10)
-	estilo.set_content_margin_all(24)
+	estilo.set_content_margin_all(16)
 	painel.add_theme_stylebox_override("panel", estilo)
 	centro.add_child(painel)
 
 	var coluna: VBoxContainer = VBoxContainer.new()
 	coluna.name = "Conteudo"
 	coluna.custom_minimum_size = Vector2(820.0, 0.0)
-	coluna.add_theme_constant_override("separation", 12)
+	coluna.add_theme_constant_override("separation", 8)
 	painel.add_child(coluna)
 
 	var titulo: Label = _criar_rotulo("Sistema Megastore - Atacado & Preços", 28, Color(1.0, 0.88, 0.35))
@@ -173,11 +189,26 @@ func _montar_interface() -> void:
 
 	coluna.add_child(HSeparator.new())
 
+	# Lista rolável de produtos para caber na tela sem sobrecarregar o layout.
+	var rolagem: ScrollContainer = ScrollContainer.new()
+	rolagem.name = "ListaProdutos"
+	rolagem.custom_minimum_size = Vector2(820.0, 170.0)
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	coluna.add_child(rolagem)
+
+	var lista_produtos: VBoxContainer = VBoxContainer.new()
+	lista_produtos.name = "Produtos"
+	lista_produtos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lista_produtos.add_theme_constant_override("separation", 10)
+	rolagem.add_child(lista_produtos)
 	for produto in CATALOGO:
-		coluna.add_child(_criar_linha_produto(produto))
+		lista_produtos.add_child(_criar_linha_produto(produto))
 
 	coluna.add_child(HSeparator.new())
 	coluna.add_child(_criar_secao_expansao())
+	coluna.add_child(HSeparator.new())
+	coluna.add_child(_criar_secao_funcionarios())
 	coluna.add_child(HSeparator.new())
 
 	_label_status = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
@@ -221,9 +252,10 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	linha_topo.add_child(textos)
 
+	var categoria: String = str(produto.get("categoria", "secos"))
 	var titulo_produto: String = "%s (%d un.) - Caixa: R$ %.2f" % [nome, UNIDADES_POR_CAIXA, custo]
 	textos.add_child(_criar_rotulo(titulo_produto, 21, Color(1.0, 1.0, 1.0)))
-	var detalhes: String = "Preço de venda sugerido: R$ %.2f" % preco_sugerido
+	var detalhes: String = "Categoria: %s | Preço de venda sugerido: R$ %.2f" % [categoria, preco_sugerido]
 	textos.add_child(_criar_rotulo(detalhes, 14, Color(0.75, 0.80, 0.88)))
 
 	var botao_menos: Button = Button.new()
@@ -321,6 +353,49 @@ func _criar_secao_expansao() -> VBoxContainer:
 	_botao_prateleira.pressed.connect(_comprar_prateleira)
 	linha.add_child(_botao_prateleira)
 
+	var linha_geladeira: HBoxContainer = HBoxContainer.new()
+	linha_geladeira.add_theme_constant_override("separation", 10)
+	secao.add_child(linha_geladeira)
+
+	_label_geladeiras = _criar_rotulo("Geladeira de Bebidas — R$ %.2f\nGeladeiras na loja: 0/%d" % [CUSTO_GELADEIRA, MAX_GELADEIRAS], 16, Color(0.88, 0.92, 1.0))
+	_label_geladeiras.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label_geladeiras.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha_geladeira.add_child(_label_geladeiras)
+
+	_botao_geladeira = Button.new()
+	_botao_geladeira.text = "Comprar Geladeira"
+	_botao_geladeira.custom_minimum_size = Vector2(220.0, 42.0)
+	_botao_geladeira.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_geladeira.pressed.connect(_comprar_geladeira)
+	linha_geladeira.add_child(_botao_geladeira)
+
+	return secao
+
+
+func _criar_secao_funcionarios() -> VBoxContainer:
+	var secao: VBoxContainer = VBoxContainer.new()
+	secao.name = "SecaoFuncionarios"
+	secao.add_theme_constant_override("separation", 6)
+
+	secao.add_child(_criar_rotulo("Funcionários", 22, Color(1.0, 0.88, 0.35)))
+
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 10)
+	secao.add_child(linha)
+
+	_label_operador = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
+	_label_operador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label_operador.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha.add_child(_label_operador)
+
+	_botao_operador = Button.new()
+	_botao_operador.name = "BotaoContratarOperador"
+	_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f)" % CUSTO_OPERADOR
+	_botao_operador.custom_minimum_size = Vector2(300.0, 42.0)
+	_botao_operador.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_operador.pressed.connect(_comprar_operador)
+	linha.add_child(_botao_operador)
+
 	return secao
 
 
@@ -352,7 +427,8 @@ func abrir_sistema(player_ref: Node) -> void:
 	_atualizar_saldo()
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
-	_definir_status("Encomende caixas, ajuste preços ou compre uma nova prateleira.")
+	_atualizar_funcionarios_ui()
+	_definir_status("Encomende caixas, ajuste preços, compre móveis ou contrate um operador de caixa.")
 	if _canvas != null:
 		_canvas.visible = true
 
@@ -388,15 +464,26 @@ func obter_prateleiras_compradas() -> int:
 	return _prateleiras_compradas
 
 
-## Restaura preços e quantidade de prateleiras compradas a partir do save.
-func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int) -> void:
+func obter_geladeiras_compradas() -> int:
+	return _geladeiras_compradas
+
+
+func obter_operador_contratado() -> bool:
+	return _operador_contratado
+
+
+## Restaura preços, móveis comprados e operador a partir do save.
+func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int, geladeiras_compradas: int = 0, operador_contratado: bool = false) -> void:
 	for chave in precos.keys():
 		var nome: String = str(chave)
 		if _precos.has(nome):
 			_precos[nome] = clampf(float(precos[chave]), PRECO_MINIMO, PRECO_MAXIMO)
 	_prateleiras_compradas = clampi(prateleiras_compradas, 0, posicoes_expansao.size())
+	_geladeiras_compradas = clampi(geladeiras_compradas, 0, posicoes_geladeiras.size())
+	_operador_contratado = operador_contratado
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
+	_atualizar_funcionarios_ui()
 
 
 func _obter_quantidade_pedido(nome: String) -> int:
@@ -419,6 +506,13 @@ func _custo_caixa_do_produto(nome: String) -> float:
 		if str(produto["nome"]) == nome:
 			return float(produto["custo"])
 	return 0.0
+
+
+func _categoria_do_produto(nome: String) -> String:
+	for produto in CATALOGO:
+		if str(produto["nome"]) == nome:
+			return str(produto.get("categoria", "secos"))
+	return "secos"
 
 
 func _atualizar_linha_pedido(nome: String) -> void:
@@ -476,6 +570,7 @@ func _spawnar_caixa(nome: String) -> void:
 	caixa.name = "CaixaComprada"
 	caixa.produto_nome = nome
 	caixa.quantidade = UNIDADES_POR_CAIXA
+	caixa.categoria = _categoria_do_produto(nome)
 
 	# Grade de 4x4 (até 16 caixas) crescendo para dentro da loja, sem sobrepor.
 	var slot: int = _entregas_realizadas % SLOTS_ENTREGA
@@ -530,15 +625,109 @@ func _comprar_prateleira() -> void:
 	_definir_status("Nova prateleira instalada no corredor de expansão (%d/%d na loja)." % [total_prateleiras + 1, MAX_PRATELEIRAS])
 
 
+func _comprar_geladeira() -> void:
+	var gm = _obter_game_manager()
+	if gm == null:
+		_definir_status("Sistema de economia indisponível.")
+		return
+
+	var total_geladeiras: int = 0
+	if is_inside_tree():
+		total_geladeiras = get_tree().get_nodes_in_group("geladeira").size()
+	if total_geladeiras >= MAX_GELADEIRAS or _geladeiras_compradas >= posicoes_geladeiras.size():
+		_definir_status("Limite de %d geladeiras na loja atingido." % MAX_GELADEIRAS)
+		_atualizar_moveis_ui()
+		return
+
+	var pai: Node = get_parent()
+	if pai == null:
+		pai = get_tree().current_scene
+	if pai == null:
+		_definir_status("Não foi possível instalar a geladeira agora.")
+		return
+
+	var saldo: float = float(gm.dinheiro)
+	if saldo + 0.001 < CUSTO_GELADEIRA:
+		_definir_status("Saldo insuficiente para comprar uma Geladeira de Bebidas (faltam R$ %.2f)." % (CUSTO_GELADEIRA - saldo))
+		return
+
+	gm.adicionar_dinheiro(-CUSTO_GELADEIRA)
+
+	var geladeira = PrateleiraScript.new()
+	geladeira.tipo_movel = "geladeira"
+	geladeira.name = "Geladeira%d" % (total_geladeiras + 1)
+	var posicao_slot: Vector3 = posicoes_geladeiras[_geladeiras_compradas] as Vector3
+	geladeira.position = posicao_slot
+	_geladeiras_compradas += 1
+	pai.add_child(geladeira)
+
+	_atualizar_saldo()
+	_atualizar_moveis_ui()
+	_definir_status("Geladeira de Bebidas instalada (%d/%d na loja)." % [total_geladeiras + 1, MAX_GELADEIRAS])
+
+
+func _comprar_operador() -> void:
+	var gm = _obter_game_manager()
+	if gm == null:
+		_definir_status("Sistema de economia indisponível.")
+		return
+
+	if _operador_contratado or bool(gm.operador_contratado):
+		_definir_status("O Operador de Caixa já foi contratado.")
+		_atualizar_funcionarios_ui()
+		return
+
+	var saldo: float = float(gm.dinheiro)
+	if saldo + 0.001 < CUSTO_OPERADOR:
+		_definir_status("Saldo insuficiente para contratar o Operador de Caixa (faltam R$ %.2f)." % (CUSTO_OPERADOR - saldo))
+		return
+
+	gm.adicionar_dinheiro(-CUSTO_OPERADOR)
+	_operador_contratado = true
+	if gm.has_method("definir_operador_contratado"):
+		gm.definir_operador_contratado(true)
+	else:
+		gm.operador_contratado = true
+
+	_atualizar_saldo()
+	_atualizar_funcionarios_ui()
+	_definir_status("Operador de Caixa contratado! Ele atende a fila automaticamente (+R$ %.2f/dia de custo fixo)." % CUSTO_FIXO_OPERADOR)
+
+
 func _atualizar_moveis_ui() -> void:
 	if _label_moveis == null:
 		return
-	var total: int = 0
+	var total_prateleiras: int = 0
+	var total_geladeiras: int = 0
 	if is_inside_tree():
-		total = get_tree().get_nodes_in_group("prateleira").size()
-	_label_moveis.text = "Nova Prateleira — R$ %.2f\nPrateleiras na loja: %d/%d" % [CUSTO_PRATELEIRA, total, MAX_PRATELEIRAS]
+		total_prateleiras = get_tree().get_nodes_in_group("prateleira").size()
+		total_geladeiras = get_tree().get_nodes_in_group("geladeira").size()
+	_label_moveis.text = "Nova Prateleira — R$ %.2f\nPrateleiras na loja: %d/%d" % [CUSTO_PRATELEIRA, total_prateleiras, MAX_PRATELEIRAS]
 	if _botao_prateleira != null:
-		_botao_prateleira.disabled = total >= MAX_PRATELEIRAS
+		_botao_prateleira.disabled = total_prateleiras >= MAX_PRATELEIRAS
+	if _label_geladeiras != null:
+		_label_geladeiras.text = "Geladeira de Bebidas — R$ %.2f\nGeladeiras na loja: %d/%d" % [CUSTO_GELADEIRA, total_geladeiras, MAX_GELADEIRAS]
+	if _botao_geladeira != null:
+		_botao_geladeira.disabled = total_geladeiras >= MAX_GELADEIRAS
+
+
+func _atualizar_funcionarios_ui() -> void:
+	var contratado: bool = _operador_contratado
+	var gm = _obter_game_manager()
+	if gm != null and bool(gm.operador_contratado):
+		contratado = true
+		_operador_contratado = true
+	if _label_operador != null:
+		if contratado:
+			_label_operador.text = "Operador de Caixa: contratado\nAtende a fila em 3s | Custo fixo diário: +R$ %.2f" % CUSTO_FIXO_OPERADOR
+		else:
+			_label_operador.text = "Operador de Caixa: não contratado\nAtende a fila automaticamente por R$ %.2f de custo fixo diário" % CUSTO_FIXO_OPERADOR
+	if _botao_operador != null:
+		_botao_operador.disabled = contratado
+		if contratado:
+			_botao_operador.text = "Operador de Caixa Contratado"
+		else:
+			_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f)" % CUSTO_OPERADOR
 
 
 func _alterar_preco(nome: String, delta: float) -> void:
@@ -552,6 +741,9 @@ func _alterar_preco(nome: String, delta: float) -> void:
 	for prateleira in get_tree().get_nodes_in_group("prateleira"):
 		if str(prateleira.produto_aceito) == nome and prateleira.has_method("definir_preco"):
 			prateleira.definir_preco(novo_preco)
+	for geladeira in get_tree().get_nodes_in_group("geladeira"):
+		if str(geladeira.produto_aceito) == nome and geladeira.has_method("definir_preco"):
+			geladeira.definir_preco(novo_preco)
 
 	_atualizar_precos_ui()
 	_definir_status("Preço de %s ajustado para R$ %.2f." % [nome, novo_preco])

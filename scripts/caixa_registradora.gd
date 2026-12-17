@@ -14,12 +14,19 @@ const NOTAS_TROCO = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
 const NOMES_NOTAS_TROCO = ["R$ 1", "R$ 2", "R$ 5", "R$ 10", "R$ 20", "R$ 50"]
 const TOLERANCIA_VALOR = 0.005
 const MAX_DIGITOS_CARTAO = 6
+const TEMPO_ATENDIMENTO_OPERADOR: float = 3.0
+const POSICAO_OPERADOR_LOCAL: Vector3 = Vector3(0.0, 0.0, -0.78)
+const COR_OPERADOR_CORPO: Color = Color(0.12, 0.45, 0.52)
+const COR_OPERADOR_PELE: Color = Color(0.86, 0.68, 0.54)
 
 # Cliente que está na frente da fila (pode ainda estar caminhando até o balcão).
 var cliente_atual = null
 
 var _fila: Array = []
 var _game_manager = null
+var _operador_npc: Node3D = null
+var _cliente_operador = null
+var _tempo_operador: float = 0.0
 
 # Estado da tela de atendimento.
 var _atendimento_aberto: bool = false
@@ -53,6 +60,110 @@ func _ready() -> void:
 	_garantir_estrutura()
 	_garantir_colisao()
 	_montar_interface()
+
+
+func _process(delta: float) -> void:
+	_atualizar_operador_npc()
+	if not _operador_ativo():
+		_cliente_operador = null
+		_tempo_operador = 0.0
+		return
+	if _atendimento_aberto:
+		return
+
+	_limpar_fila_invalida()
+	var cliente = cliente_atual
+	if cliente == null or not is_instance_valid(cliente):
+		_cliente_operador = null
+		_tempo_operador = 0.0
+		return
+	if not cliente.tem_itens() or not cliente.esta_no_balcao():
+		_cliente_operador = null
+		_tempo_operador = 0.0
+		return
+
+	if cliente != _cliente_operador:
+		_cliente_operador = cliente
+		_tempo_operador = 0.0
+	_tempo_operador += delta
+	if _tempo_operador >= TEMPO_ATENDIMENTO_OPERADOR:
+		_atender_cliente_operador(cliente)
+
+
+func _operador_ativo() -> bool:
+	var gm = _obter_game_manager()
+	return gm != null and bool(gm.operador_contratado)
+
+
+func _atualizar_operador_npc() -> void:
+	var ativo: bool = _operador_ativo()
+	if ativo and (_operador_npc == null or not is_instance_valid(_operador_npc)):
+		_criar_operador_npc()
+	elif not ativo and _operador_npc != null and is_instance_valid(_operador_npc):
+		_operador_npc.queue_free()
+		_operador_npc = null
+
+
+func _criar_operador_npc() -> void:
+	var npc: Node3D = Node3D.new()
+	npc.name = "OperadorCaixa"
+	npc.position = POSICAO_OPERADOR_LOCAL
+	add_child(npc)
+
+	var corpo: MeshInstance3D = MeshInstance3D.new()
+	corpo.name = "Corpo"
+	var capsula: CapsuleMesh = CapsuleMesh.new()
+	capsula.radius = 0.28
+	capsula.height = 1.25
+	corpo.mesh = capsula
+	corpo.position = Vector3(0.0, 0.62, 0.0)
+	corpo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	corpo.material_override = _criar_material(COR_OPERADOR_CORPO)
+	npc.add_child(corpo)
+
+	var cabeca: MeshInstance3D = MeshInstance3D.new()
+	cabeca.name = "Cabeca"
+	var esfera: SphereMesh = SphereMesh.new()
+	esfera.radius = 0.22
+	esfera.height = 0.44
+	cabeca.mesh = esfera
+	cabeca.position = Vector3(0.0, 1.46, 0.0)
+	cabeca.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cabeca.material_override = _criar_material(COR_OPERADOR_PELE)
+	npc.add_child(cabeca)
+
+	var etiqueta: Label3D = Label3D.new()
+	etiqueta.name = "EtiquetaOperador"
+	etiqueta.text = "Operador de Caixa"
+	etiqueta.position = Vector3(0.0, 2.0, 0.0)
+	etiqueta.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	etiqueta.font_size = 28
+	etiqueta.pixel_size = 0.005
+	etiqueta.outline_size = 8
+	etiqueta.modulate = Color(0.78, 0.93, 1.0)
+	etiqueta.outline_modulate = Color(0.0, 0.0, 0.0, 0.9)
+	npc.add_child(etiqueta)
+
+	_operador_npc = npc
+
+
+func _atender_cliente_operador(cliente) -> void:
+	if cliente == null or not is_instance_valid(cliente):
+		_cliente_operador = null
+		_tempo_operador = 0.0
+		return
+
+	var total: float = float(cliente.valor_total())
+	if total > 0.0:
+		var gm = _obter_game_manager()
+		if gm != null:
+			gm.adicionar_dinheiro(total)
+			if gm.has_method("registrar_cliente_atendido"):
+				gm.registrar_cliente_atendido()
+	remover_da_fila(cliente)
+	cliente.iniciar_saida()
+	_cliente_operador = null
+	_tempo_operador = 0.0
 
 
 func _garantir_estrutura() -> void:

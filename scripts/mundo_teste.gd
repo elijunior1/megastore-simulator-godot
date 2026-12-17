@@ -31,6 +31,12 @@ const POSICOES_EXPANSAO_PRATELEIRAS = [
 	Vector3(-8.8, 0.0, -3.1),
 ]
 const ROTACAO_EXPANSAO_GRAUS = 90.0
+# Geladeiras de bebidas ao longo da parede do fundo (até 3 na loja).
+const POSICOES_GELADEIRAS = [
+	Vector3(-1.5, 0.0, -9.3),
+	Vector3(0.5, 0.0, -9.3),
+	Vector3(2.5, 0.0, -9.3),
+]
 # Área de entrega do lado de fora, à direita da entrada.
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 const PONTO_ENTRADA = Vector3(4.4, 0.0, 8.6)
@@ -64,6 +70,7 @@ func _ready() -> void:
 	_criar_paredes()
 	_jogador = _criar_jogador()
 	_criar_prateleiras()
+	_criar_geladeiras()
 	_criar_caixas()
 	_criar_caixa_registradora()
 	_criar_computador()
@@ -256,6 +263,18 @@ func _criar_prateleiras() -> void:
 			add_child(prateleira_exp)
 
 
+func _criar_geladeiras() -> void:
+	if not bool(_game_manager.save_carregado):
+		return
+	var quantidade: int = clampi(int(_game_manager.geladeiras_compradas_salvas), 0, POSICOES_GELADEIRAS.size())
+	for i in range(quantidade):
+		var geladeira = PrateleiraScript.new()
+		geladeira.tipo_movel = "geladeira"
+		geladeira.name = "Geladeira%d" % (i + 1)
+		geladeira.position = POSICOES_GELADEIRAS[i]
+		add_child(geladeira)
+
+
 func _criar_caixas() -> void:
 	for i in range(POSICOES_CAIXAS.size()):
 		var caixa = CaixaScript.new()
@@ -287,6 +306,7 @@ func _criar_computador() -> void:
 	computador.ponto_entrega = PONTO_ENTREGA_CAIXAS
 	computador.posicoes_expansao = POSICOES_EXPANSAO_PRATELEIRAS
 	computador.rotacao_expansao_graus = ROTACAO_EXPANSAO_GRAUS
+	computador.posicoes_geladeiras = POSICOES_GELADEIRAS
 	add_child(computador)
 
 
@@ -296,16 +316,25 @@ func _aplicar_dados_salvos() -> void:
 
 	var computador = get_tree().get_first_node_in_group("computador")
 	if computador != null and computador.has_method("aplicar_dados_salvamento"):
-		computador.aplicar_dados_salvamento(_game_manager.precos_salvos, int(_game_manager.prateleiras_compradas_salvas))
+		computador.aplicar_dados_salvamento(
+			_game_manager.precos_salvos,
+			int(_game_manager.prateleiras_compradas_salvas),
+			int(_game_manager.geladeiras_compradas_salvas),
+			bool(_game_manager.operador_contratado)
+		)
 
-	var prateleiras: Array = get_tree().get_nodes_in_group("prateleira")
-	var estoques: Array = _game_manager.estoques_salvos
-	var total_restaurar: int = mini(prateleiras.size(), estoques.size())
+	_restaurar_estoque_grupo("prateleira", _game_manager.estoques_salvos)
+	_restaurar_estoque_grupo("geladeira", _game_manager.estoques_geladeiras_salvos)
+
+
+func _restaurar_estoque_grupo(grupo: String, estoques: Array) -> void:
+	var moveis: Array = get_tree().get_nodes_in_group(grupo)
+	var total_restaurar: int = mini(moveis.size(), estoques.size())
 	for i in range(total_restaurar):
-		var prateleira = prateleiras[i]
+		var movel = moveis[i]
 		var dados_estoque: Dictionary = estoques[i] as Dictionary
-		if prateleira.has_method("restaurar_estado"):
-			prateleira.restaurar_estado(
+		if movel.has_method("restaurar_estado"):
+			movel.restaurar_estado(
 				str(dados_estoque.get("produto", "")),
 				int(dados_estoque.get("quantidade", 0)),
 				float(dados_estoque.get("preco", 0.0))

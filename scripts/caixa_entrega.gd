@@ -4,12 +4,17 @@ extends RigidBody3D
 
 @export var produto_nome: String = "Arroz 5kg"
 @export var quantidade: int = 6
+## Categoria do produto transportado: "secos" (padrão) ou "frios".
+@export var categoria: String = "secos"
 
 const TAMANHO = Vector3(0.4, 0.3, 0.4)
 const COR_CAIXA = Color(0.72, 0.52, 0.3)
 const COR_ARROZ = Color(0.93, 0.92, 0.88)
 const COR_FEIJAO = Color(0.45, 0.27, 0.16)
 const COR_CAFE = Color(0.14, 0.11, 0.10)
+const COR_LEITE = Color(0.62, 0.82, 0.96)
+const COR_REFRIGERANTE = Color(0.25, 0.72, 0.38)
+const COR_OLEO = Color(0.94, 0.76, 0.18)
 
 var _segurando := false
 var _pai_original: Node = null
@@ -57,6 +62,12 @@ func _cor_do_produto(nome: String) -> Color:
 			return COR_FEIJAO
 		"Café 500g":
 			return COR_CAFE
+		"Leite 1L":
+			return COR_LEITE
+		"Refrigerante 2L":
+			return COR_REFRIGERANTE
+		"Óleo 900ml":
+			return COR_OLEO
 	return COR_CAIXA
 
 
