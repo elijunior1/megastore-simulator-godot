@@ -15,8 +15,11 @@ const PASSO_PRECO = 1.0
 const PRECO_MINIMO = 1.0
 const PRECO_MAXIMO = 999.0
 const PRECO_PADRAO_FALLBACK = 15.0
-const SLOTS_ENTREGA = 8
+const SLOTS_ENTREGA = 16
+const COLUNAS_ENTREGA = 4
 const ESPACO_ENTREGA = 0.55
+const QTD_MINIMA_CAIXAS = 1
+const QTD_MAXIMA_CAIXAS = 10
 const CUSTO_PRATELEIRA = 80.0
 const MAX_PRATELEIRAS = 8
 
@@ -40,6 +43,11 @@ var _jogador = null
 var _game_manager = null
 var _precos: Dictionary = {}
 var _labels_preco: Dictionary = {}
+var _quantidades_pedido: Dictionary = {}
+var _labels_quantidade: Dictionary = {}
+var _labels_total_pedido: Dictionary = {}
+var _botoes_menos_qtd: Dictionary = {}
+var _botoes_mais_qtd: Dictionary = {}
 var _entregas_realizadas: int = 0
 var _prateleiras_compradas: int = 0
 
@@ -54,7 +62,9 @@ var _botao_prateleira: Button
 func _ready() -> void:
 	add_to_group("computador")
 	for produto in CATALOGO:
-		_precos[str(produto["nome"])] = float(produto["preco"])
+		var nome_produto: String = str(produto["nome"])
+		_precos[nome_produto] = float(produto["preco"])
+		_quantidades_pedido[nome_produto] = QTD_MINIMA_CAIXAS
 	_garantir_estrutura()
 	_garantir_colisao()
 	_montar_interface()
@@ -192,42 +202,42 @@ func _criar_rotulo(texto: String, tamanho_fonte: int, cor: Color) -> Label:
 	return label
 
 
-func _criar_linha_produto(produto: Dictionary) -> HBoxContainer:
+func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	var nome: String = str(produto["nome"])
 	var custo: float = float(produto["custo"])
 	var preco_sugerido: float = float(produto["preco"])
 
-	var linha: HBoxContainer = HBoxContainer.new()
-	linha.name = "Linha_" + nome
-	linha.add_theme_constant_override("separation", 10)
+	var bloco: VBoxContainer = VBoxContainer.new()
+	bloco.name = "Linha_" + nome
+	bloco.add_theme_constant_override("separation", 6)
+
+	# Linha superior: nome/preço da caixa e ajuste do preço de venda.
+	var linha_topo: HBoxContainer = HBoxContainer.new()
+	linha_topo.name = "Produto_" + nome
+	linha_topo.add_theme_constant_override("separation", 10)
+	bloco.add_child(linha_topo)
 
 	var textos: VBoxContainer = VBoxContainer.new()
 	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	linha.add_child(textos)
+	linha_topo.add_child(textos)
 
-	textos.add_child(_criar_rotulo(nome, 21, Color(1.0, 1.0, 1.0)))
-	var detalhes: String = "Custo caixa: R$ %.2f | %d unidades | Sugerido: R$ %.2f" % [custo, UNIDADES_POR_CAIXA, preco_sugerido]
+	var titulo_produto: String = "%s (%d un.) - Caixa: R$ %.2f" % [nome, UNIDADES_POR_CAIXA, custo]
+	textos.add_child(_criar_rotulo(titulo_produto, 21, Color(1.0, 1.0, 1.0)))
+	var detalhes: String = "Preço de venda sugerido: R$ %.2f" % preco_sugerido
 	textos.add_child(_criar_rotulo(detalhes, 14, Color(0.75, 0.80, 0.88)))
-
-	var botao_comprar: Button = Button.new()
-	botao_comprar.text = "Comprar Caixa"
-	botao_comprar.custom_minimum_size = Vector2(150.0, 42.0)
-	botao_comprar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	botao_comprar.pressed.connect(_comprar_caixa.bind(nome, custo))
-	linha.add_child(botao_comprar)
 
 	var botao_menos: Button = Button.new()
 	botao_menos.text = "-"
 	botao_menos.custom_minimum_size = Vector2(42.0, 42.0)
 	botao_menos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	botao_menos.pressed.connect(_alterar_preco.bind(nome, -PASSO_PRECO))
-	linha.add_child(botao_menos)
+	linha_topo.add_child(botao_menos)
 
 	var label_preco: Label = _criar_rotulo("R$ 0.00", 18, Color(1.0, 0.88, 0.35))
 	label_preco.custom_minimum_size = Vector2(96.0, 0.0)
 	label_preco.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label_preco.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	linha.add_child(label_preco)
+	linha_topo.add_child(label_preco)
 	_labels_preco[nome] = label_preco
 
 	var botao_mais: Button = Button.new()
@@ -235,9 +245,57 @@ func _criar_linha_produto(produto: Dictionary) -> HBoxContainer:
 	botao_mais.custom_minimum_size = Vector2(42.0, 42.0)
 	botao_mais.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	botao_mais.pressed.connect(_alterar_preco.bind(nome, PASSO_PRECO))
-	linha.add_child(botao_mais)
+	linha_topo.add_child(botao_mais)
 
-	return linha
+	# Linha inferior: seletor de quantidade de caixas e total do pedido.
+	var linha_pedido: HBoxContainer = HBoxContainer.new()
+	linha_pedido.name = "Pedido_" + nome
+	linha_pedido.add_theme_constant_override("separation", 8)
+	bloco.add_child(linha_pedido)
+
+	linha_pedido.add_child(_criar_rotulo("Caixas:", 16, Color(0.85, 0.90, 1.0)))
+
+	var botao_qtd_menos: Button = Button.new()
+	botao_qtd_menos.name = "BotaoMenosQtd_" + nome
+	botao_qtd_menos.text = "-"
+	botao_qtd_menos.custom_minimum_size = Vector2(38.0, 38.0)
+	botao_qtd_menos.pressed.connect(_alterar_quantidade_pedido.bind(nome, -1))
+	linha_pedido.add_child(botao_qtd_menos)
+	_botoes_menos_qtd[nome] = botao_qtd_menos
+
+	var label_qtd: Label = _criar_rotulo("1", 19, Color(1.0, 0.88, 0.35))
+	label_qtd.name = "LabelQtd_" + nome
+	label_qtd.custom_minimum_size = Vector2(34.0, 0.0)
+	label_qtd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_qtd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha_pedido.add_child(label_qtd)
+	_labels_quantidade[nome] = label_qtd
+
+	var botao_qtd_mais: Button = Button.new()
+	botao_qtd_mais.name = "BotaoMaisQtd_" + nome
+	botao_qtd_mais.text = "+"
+	botao_qtd_mais.custom_minimum_size = Vector2(38.0, 38.0)
+	botao_qtd_mais.pressed.connect(_alterar_quantidade_pedido.bind(nome, 1))
+	linha_pedido.add_child(botao_qtd_mais)
+	_botoes_mais_qtd[nome] = botao_qtd_mais
+
+	var label_total_pedido: Label = _criar_rotulo("", 17, Color(0.68, 0.95, 0.70))
+	label_total_pedido.name = "LabelTotal_" + nome
+	label_total_pedido.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label_total_pedido.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_total_pedido.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha_pedido.add_child(label_total_pedido)
+	_labels_total_pedido[nome] = label_total_pedido
+
+	var botao_comprar: Button = Button.new()
+	botao_comprar.name = "BotaoComprar_" + nome
+	botao_comprar.text = "Comprar Pedido"
+	botao_comprar.custom_minimum_size = Vector2(180.0, 40.0)
+	botao_comprar.pressed.connect(_comprar_pedido.bind(nome, custo))
+	linha_pedido.add_child(botao_comprar)
+
+	_atualizar_linha_pedido(nome)
+	return bloco
 
 
 func _criar_secao_expansao() -> VBoxContainer:
@@ -341,21 +399,70 @@ func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int) ->
 	_atualizar_moveis_ui()
 
 
-func _comprar_caixa(nome: String, custo: float) -> void:
+func _obter_quantidade_pedido(nome: String) -> int:
+	if _quantidades_pedido.has(nome):
+		return clampi(int(_quantidades_pedido[nome]), QTD_MINIMA_CAIXAS, QTD_MAXIMA_CAIXAS)
+	return QTD_MINIMA_CAIXAS
+
+
+func _definir_quantidade_pedido(nome: String, quantidade: int) -> void:
+	_quantidades_pedido[nome] = clampi(quantidade, QTD_MINIMA_CAIXAS, QTD_MAXIMA_CAIXAS)
+	_atualizar_linha_pedido(nome)
+
+
+func _alterar_quantidade_pedido(nome: String, delta: int) -> void:
+	_definir_quantidade_pedido(nome, _obter_quantidade_pedido(nome) + delta)
+
+
+func _custo_caixa_do_produto(nome: String) -> float:
+	for produto in CATALOGO:
+		if str(produto["nome"]) == nome:
+			return float(produto["custo"])
+	return 0.0
+
+
+func _atualizar_linha_pedido(nome: String) -> void:
+	var quantidade: int = _obter_quantidade_pedido(nome)
+	var total: float = float(quantidade) * _custo_caixa_do_produto(nome)
+
+	if _labels_quantidade.has(nome):
+		var label_qtd: Label = _labels_quantidade[nome] as Label
+		if label_qtd != null:
+			label_qtd.text = str(quantidade)
+	if _labels_total_pedido.has(nome):
+		var label_total: Label = _labels_total_pedido[nome] as Label
+		if label_total != null:
+			var sufixo: String = "caixas" if quantidade > 1 else "caixa"
+			label_total.text = "%d %s = R$ %.2f" % [quantidade, sufixo, total]
+	if _botoes_menos_qtd.has(nome):
+		var botao_menos: Button = _botoes_menos_qtd[nome] as Button
+		if botao_menos != null:
+			botao_menos.disabled = quantidade <= QTD_MINIMA_CAIXAS
+	if _botoes_mais_qtd.has(nome):
+		var botao_mais: Button = _botoes_mais_qtd[nome] as Button
+		if botao_mais != null:
+			botao_mais.disabled = quantidade >= QTD_MAXIMA_CAIXAS
+
+
+func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 	var gm = _obter_game_manager()
 	if gm == null:
 		_definir_status("Sistema de economia indisponível.")
 		return
 
+	var quantidade: int = _obter_quantidade_pedido(nome)
+	var total_pedido: float = custo_caixa * float(quantidade)
 	var saldo: float = float(gm.dinheiro)
-	if saldo + 0.001 < custo:
-		_definir_status("Saldo insuficiente para comprar %s (faltam R$ %.2f)." % [nome, custo - saldo])
+	if saldo + 0.001 < total_pedido:
+		_definir_status("Saldo insuficiente para comprar %d caixa(s) de %s (faltam R$ %.2f)." % [quantidade, nome, total_pedido - saldo])
 		return
 
-	gm.adicionar_dinheiro(-custo)
-	_spawnar_caixa(nome)
+	gm.adicionar_dinheiro(-total_pedido)
+	for _i in range(quantidade):
+		_spawnar_caixa(nome)
+	_definir_quantidade_pedido(nome, 1)
 	_atualizar_saldo()
-	_definir_status("Caixa de %s entregue na área de entrega externa (%d unidades)." % [nome, UNIDADES_POR_CAIXA])
+	_definir_status("Pedido entregue: %d caixa(s) de %s na área de entrega externa (%d unidades)." % [quantidade, nome, quantidade * UNIDADES_POR_CAIXA])
 
 
 func _spawnar_caixa(nome: String) -> void:
@@ -370,11 +477,16 @@ func _spawnar_caixa(nome: String) -> void:
 	caixa.produto_nome = nome
 	caixa.quantidade = UNIDADES_POR_CAIXA
 
+	# Grade de 4x4 (até 16 caixas) crescendo para dentro da loja, sem sobrepor.
 	var slot: int = _entregas_realizadas % SLOTS_ENTREGA
 	_entregas_realizadas += 1
-	var coluna_slot: int = slot % 2
-	var linha_slot: int = int(floor(float(slot) / 2.0))
-	var deslocamento: Vector3 = Vector3(ESPACO_ENTREGA * float(coluna_slot), 0.0, ESPACO_ENTREGA * float(linha_slot))
+	var coluna_slot: int = slot % COLUNAS_ENTREGA
+	var linha_slot: int = int(floor(float(slot) / float(COLUNAS_ENTREGA)))
+	var deslocamento: Vector3 = Vector3(
+		-ESPACO_ENTREGA * float(coluna_slot),
+		0.0,
+		ESPACO_ENTREGA * float(linha_slot)
+	)
 	caixa.position = ponto_entrega + deslocamento
 	pai.add_child(caixa)
 

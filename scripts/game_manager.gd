@@ -10,8 +10,8 @@ signal bloqueio_solicitado(bloqueado: bool)
 
 const HORA_INICIO: float = 8.0
 const HORA_FIM: float = 21.0
-## 0.15 hora do jogo por segundo real: 13 horas de expediente duram ~87 segundos.
-const HORAS_POR_SEGUNDO: float = 0.15
+## 0.06 hora do jogo por segundo real: 13 horas de expediente duram ~217 segundos (~3min30s).
+const HORAS_POR_SEGUNDO: float = 0.06
 const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
 const DINHEIRO_INICIAL: float = 100.0

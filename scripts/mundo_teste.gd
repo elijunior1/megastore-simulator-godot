@@ -35,7 +35,7 @@ const ROTACAO_EXPANSAO_GRAUS = 90.0
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 const PONTO_ENTRADA = Vector3(4.4, 0.0, 8.6)
 const PONTO_SAIDA = Vector3(6.6, 0.0, 8.8)
-const INTERVALO_CLIENTE = 12.0
+const INTERVALO_CLIENTE = 8.0
 const MAX_CLIENTES = 6
 
 # Estrutura física simples da loja (sem sombras dinâmicas).
