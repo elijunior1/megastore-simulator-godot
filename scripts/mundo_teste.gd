@@ -1,26 +1,42 @@
 extends Node3D
 ## Monta automaticamente uma cena de teste jogável:
-## chão, luz sem sombras, jogador, 2 prateleiras, 2 caixas e HUD simples.
+## chão, luz sem sombras, jogador, prateleiras, caixas, caixa registradora,
+## clientes, economia e HUD simples.
 
 const PlayerScript = preload("res://scripts/player.gd")
 const CaixaScript = preload("res://scripts/caixa_entrega.gd")
 const PrateleiraScript = preload("res://scripts/prateleira.gd")
+const GameManagerScript = preload("res://scripts/game_manager.gd")
+const CaixaRegistradoraScript = preload("res://scripts/caixa_registradora.gd")
+const ClienteScript = preload("res://scripts/cliente.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
 const POSICOES_PRATELEIRAS = [Vector3(-1.4, 0.0, -2.5), Vector3(1.4, 0.0, -2.5)]
-const POSICOES_CAIXAS = [Vector3(-0.7, 0.4, 1.6), Vector3(0.7, 0.4, 1.6)]
+const POSICOES_CAIXAS = [Vector3(-0.8, 0.4, 1.6), Vector3(0.8, 0.4, 1.6)]
+const POSICAO_CAIXA_REGISTRADORA = Vector3(4.6, 0.0, 3.0)
+const PONTO_ENTRADA = Vector3(4.4, 0.0, 8.6)
+const PONTO_SAIDA = Vector3(6.6, 0.0, 8.8)
+const INTERVALO_CLIENTE = 12.0
+const MAX_CLIENTES = 6
 
 var _label_prompt: Label
+var _label_dinheiro: Label
+var _game_manager = null
+var _timer_clientes: Timer
 
 
 func _ready() -> void:
+	_criar_game_manager()
 	_criar_ambiente()
 	_criar_luz()
 	_criar_chao()
 	var jogador = _criar_jogador()
 	_criar_prateleiras()
 	_criar_caixas()
+	_criar_caixa_registradora()
 	_criar_interface(jogador)
+	_criar_timer_clientes()
+	_spawnar_cliente()
 
 
 func _criar_ambiente() -> void:
@@ -105,6 +121,41 @@ func _criar_caixas() -> void:
 		add_child(caixa)
 
 
+func _criar_game_manager() -> void:
+	_game_manager = GameManagerScript.new()
+	_game_manager.name = "GameManager"
+	add_child(_game_manager)
+
+
+func _criar_caixa_registradora() -> void:
+	var caixa_registradora = CaixaRegistradoraScript.new()
+	caixa_registradora.name = "CaixaRegistradora"
+	caixa_registradora.position = POSICAO_CAIXA_REGISTRADORA
+	add_child(caixa_registradora)
+
+
+func _criar_timer_clientes() -> void:
+	_timer_clientes = Timer.new()
+	_timer_clientes.name = "TimerClientes"
+	_timer_clientes.wait_time = INTERVALO_CLIENTE
+	_timer_clientes.one_shot = false
+	_timer_clientes.autostart = false
+	add_child(_timer_clientes)
+	_timer_clientes.timeout.connect(_spawnar_cliente)
+	_timer_clientes.start()
+
+
+func _spawnar_cliente() -> void:
+	if get_tree().get_nodes_in_group("clientes").size() >= MAX_CLIENTES:
+		return
+
+	var cliente = ClienteScript.new()
+	cliente.name = "Cliente"
+	cliente.position = PONTO_ENTRADA
+	cliente.ponto_saida = PONTO_SAIDA
+	add_child(cliente)
+
+
 func _criar_interface(jogador) -> void:
 	var canvas := CanvasLayer.new()
 	canvas.name = "HUD"
@@ -146,18 +197,32 @@ func _criar_interface(jogador) -> void:
 	canvas.add_child(prompt)
 	_label_prompt = prompt
 
-	# Legenda de controles no canto superior esquerdo.
+	# Saldo no canto superior esquerdo.
+	var dinheiro_label := Label.new()
+	dinheiro_label.name = "Dinheiro"
+	dinheiro_label.text = _formatar_dinheiro(float(_game_manager.dinheiro))
+	dinheiro_label.position = Vector2(16.0, 8.0)
+	dinheiro_label.add_theme_font_size_override("font_size", 26)
+	dinheiro_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
+	dinheiro_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	dinheiro_label.add_theme_constant_override("outline_size", 5)
+	dinheiro_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(dinheiro_label)
+	_label_dinheiro = dinheiro_label
+
+	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir  |  G: soltar caixa  |  ESC: liberar mouse"
-	ajuda.position = Vector2(16.0, 12.0)
-	ajuda.add_theme_font_size_override("font_size", 16)
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar  |  G: soltar caixa  |  ESC: liberar mouse"
+	ajuda.position = Vector2(16.0, 48.0)
+	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)
 	ajuda.add_theme_constant_override("outline_size", 4)
 	ajuda.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(ajuda)
 
 	jogador.connect("prompt_atualizado", _ao_atualizar_prompt)
+	_game_manager.connect("dinheiro_alterado", _ao_alterar_dinheiro)
 
 
 func _centralizar_controle(controle: Control, tamanho: Vector2) -> void:
@@ -174,3 +239,12 @@ func _centralizar_controle(controle: Control, tamanho: Vector2) -> void:
 func _ao_atualizar_prompt(texto: String) -> void:
 	if _label_prompt != null:
 		_label_prompt.text = texto
+
+
+func _ao_alterar_dinheiro(novo_valor: float) -> void:
+	if _label_dinheiro != null:
+		_label_dinheiro.text = _formatar_dinheiro(novo_valor)
+
+
+func _formatar_dinheiro(valor: float) -> String:
+	return "R$ %.2f" % valor

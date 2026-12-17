@@ -1,0 +1,236 @@
+extends CharacterBody3D
+## Cliente simples: pega um produto em uma prateleira com estoque,
+## vai até o caixa, espera ser cobrado e sai da loja.
+
+enum Estado { INDO_PRATELEIRA, INDO_CAIXA, AGUARDANDO_CAIXA, SEM_ESTOQUE, SAINDO }
+
+const VELOCIDADE = 2.4
+const ALCANCE_PRATELEIRA = 1.5
+const TOLERANCIA_CHEGADA = 0.2
+const TOLERANCIA_CORREDOR = 0.25
+const TEMPO_SEM_ESTOQUE = 2.0
+const RAIO_CORPO = 0.3
+const ALTURA_CORPO = 1.7
+const CORES = [
+	Color(0.85, 0.35, 0.30),
+	Color(0.30, 0.55, 0.85),
+	Color(0.35, 0.70, 0.40),
+	Color(0.85, 0.65, 0.25),
+	Color(0.65, 0.40, 0.80),
+]
+
+@export var ponto_saida: Vector3 = Vector3(6.6, 0.0, 8.8)
+
+var estado: int = Estado.INDO_PRATELEIRA
+var itens: Array = []
+
+var _prateleira_alvo = null
+var _caixa = null
+var _usando_corredor := false
+var _tempo_sem_estoque := 0.0
+
+
+func _ready() -> void:
+	add_to_group("clientes")
+	# Camada 2 e máscara 0: o cliente não bloqueia o jogador nem o raio de interação,
+	# e o movimento em linha reta não depende de colisões físicas.
+	collision_layer = 2
+	collision_mask = 0
+	_montar_corpo()
+	_montar_colisao()
+	if not _escolher_prateleira():
+		_entrar_em_espera_sem_estoque()
+
+
+func _physics_process(delta: float) -> void:
+	match estado:
+		Estado.INDO_PRATELEIRA:
+			_processar_indo_prateleira(delta)
+		Estado.INDO_CAIXA:
+			_processar_indo_caixa(delta)
+		Estado.AGUARDANDO_CAIXA:
+			_processar_aguardando_caixa(delta)
+		Estado.SEM_ESTOQUE:
+			_processar_sem_estoque(delta)
+		Estado.SAINDO:
+			_processar_saindo(delta)
+
+
+func _escolher_prateleira() -> bool:
+	var disponiveis: Array = []
+	for prateleira in get_tree().get_nodes_in_group("prateleira"):
+		if int(prateleira.quantidade_atual) > 0:
+			disponiveis.append(prateleira)
+
+	if disponiveis.is_empty():
+		_prateleira_alvo = null
+		return false
+
+	_prateleira_alvo = disponiveis[randi() % disponiveis.size()]
+	return true
+
+
+func _processar_indo_prateleira(delta: float) -> void:
+	if _prateleira_alvo == null or not is_instance_valid(_prateleira_alvo):
+		if not _escolher_prateleira():
+			_entrar_em_espera_sem_estoque()
+			return
+
+	var alvo: Vector3 = _prateleira_alvo.to_global(Vector3(0.0, 0.0, ALCANCE_PRATELEIRA))
+	_mover_para(alvo, delta)
+	if _distancia_horizontal(alvo) > TOLERANCIA_CHEGADA:
+		return
+
+	var resultado: Dictionary = _prateleira_alvo.retirar_produto()
+	if bool(resultado.get("sucesso", false)):
+		itens.append({
+			"nome": str(resultado.get("nome", "")),
+			"preco": float(resultado.get("preco", 0.0)),
+		})
+		_ir_para_caixa()
+	elif not _escolher_prateleira():
+		_entrar_em_espera_sem_estoque()
+
+
+func _ir_para_caixa() -> void:
+	_caixa = get_tree().get_first_node_in_group("caixa")
+	if _caixa == null:
+		iniciar_saida()
+		return
+	estado = Estado.INDO_CAIXA
+	_usando_corredor = false
+	_caixa.entrar_na_fila(self)
+
+
+func _processar_indo_caixa(delta: float) -> void:
+	if _caixa == null or not is_instance_valid(_caixa):
+		_caixa = null
+		iniciar_saida()
+		return
+
+	var indice: int = int(_caixa.indice_na_fila(self))
+	if indice < 0:
+		indice = int(_caixa.entrar_na_fila(self))
+
+	if not _usando_corredor:
+		var alvo_corredor: Vector3 = _caixa.ponto_aproximacao()
+		_mover_para(alvo_corredor, delta)
+		if _distancia_horizontal(alvo_corredor) <= TOLERANCIA_CORREDOR:
+			_usando_corredor = true
+		return
+
+	var alvo_fila: Vector3 = _caixa.posicao_na_fila(indice)
+	_mover_para(alvo_fila, delta)
+	if indice == 0 and _distancia_horizontal(alvo_fila) <= TOLERANCIA_CHEGADA:
+		estado = Estado.AGUARDANDO_CAIXA
+
+
+func _processar_aguardando_caixa(delta: float) -> void:
+	if _caixa == null or not is_instance_valid(_caixa):
+		_caixa = null
+		iniciar_saida()
+		return
+
+	var indice: int = int(_caixa.indice_na_fila(self))
+	if indice < 0:
+		indice = int(_caixa.entrar_na_fila(self))
+	if indice > 0:
+		estado = Estado.INDO_CAIXA
+		_usando_corredor = true
+		return
+
+	_mover_para(_caixa.posicao_na_fila(0), delta)
+
+
+func _entrar_em_espera_sem_estoque() -> void:
+	_prateleira_alvo = null
+	_tempo_sem_estoque = TEMPO_SEM_ESTOQUE
+	estado = Estado.SEM_ESTOQUE
+
+
+func _processar_sem_estoque(delta: float) -> void:
+	_tempo_sem_estoque -= delta
+	if _tempo_sem_estoque <= 0.0:
+		iniciar_saida()
+
+
+func _processar_saindo(delta: float) -> void:
+	_mover_para(ponto_saida, delta)
+	if _distancia_horizontal(ponto_saida) <= TOLERANCIA_CHEGADA:
+		queue_free()
+
+
+func tem_itens() -> bool:
+	return not itens.is_empty()
+
+
+func valor_total() -> float:
+	var total := 0.0
+	for item in itens:
+		total += float(item.get("preco", 0.0))
+	return total
+
+
+func esta_no_balcao() -> bool:
+	return estado == Estado.AGUARDANDO_CAIXA
+
+
+## Chamado pelo caixa depois de receber o pagamento.
+func iniciar_saida() -> void:
+	if _caixa != null and is_instance_valid(_caixa):
+		_caixa.remover_da_fila(self)
+	_caixa = null
+	_prateleira_alvo = null
+	itens.clear()
+	estado = Estado.SAINDO
+
+
+func _mover_para(alvo: Vector3, delta: float) -> void:
+	var destino := Vector3(alvo.x, global_position.y, alvo.z)
+	global_position = global_position.move_toward(destino, VELOCIDADE * delta)
+
+
+func _distancia_horizontal(alvo: Vector3) -> float:
+	var diferenca := Vector3(alvo.x - global_position.x, 0.0, alvo.z - global_position.z)
+	return diferenca.length()
+
+
+func _montar_corpo() -> void:
+	var malha: MeshInstance3D = null
+	for filho in get_children():
+		if filho is MeshInstance3D:
+			malha = filho
+			break
+
+	if malha == null:
+		malha = MeshInstance3D.new()
+		malha.name = "Corpo"
+		malha.position = Vector3(0.0, ALTURA_CORPO * 0.5, 0.0)
+		add_child(malha)
+
+	if malha.mesh == null:
+		var capsula_mesh := CapsuleMesh.new()
+		capsula_mesh.radius = RAIO_CORPO
+		capsula_mesh.height = ALTURA_CORPO
+		malha.mesh = capsula_mesh
+
+	if malha.material_override == null:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = CORES[randi() % CORES.size()]
+		material.roughness = 0.9
+		malha.material_override = material
+
+
+func _montar_colisao() -> void:
+	for filho in get_children():
+		if filho is CollisionShape3D:
+			return
+
+	var colisao := CollisionShape3D.new()
+	colisao.name = "Colisao"
+	var capsula := CapsuleShape3D.new()
+	capsula.radius = RAIO_CORPO
+	capsula.height = ALTURA_CORPO
+	colisao.shape = capsula
+	colisao.position = Vector3(0.0, ALTURA_CORPO * 0.5, 0.0)
+	add_child(colisao)

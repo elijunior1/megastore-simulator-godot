@@ -107,6 +107,22 @@ func aceita_produto(nome: String) -> bool:
 	return produto_aceito == nome
 
 
+## Retira uma unidade do produto, se houver estoque.
+## Ao esvaziar, a prateleira volta a aceitar qualquer tipo de produto.
+func retirar_produto() -> Dictionary:
+	if quantidade_atual <= 0:
+		return {"sucesso": false}
+
+	var nome := produto_aceito
+	var preco := preco_venda
+	quantidade_atual -= 1
+	if quantidade_atual <= 0:
+		quantidade_atual = 0
+		produto_aceito = ""
+	_atualizar_produtos()
+	return {"sucesso": true, "nome": nome, "preco": preco}
+
+
 func _atualizar_produtos() -> void:
 	if _container_produtos == null:
 		return

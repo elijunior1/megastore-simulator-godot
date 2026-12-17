@@ -166,7 +166,10 @@ func _interagir() -> void:
 
 	var alvo = _alvo_na_mira()
 
-	if caixa_na_mao == null:
+	if alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar"):
+		# Cobra o cliente que estiver esperando no balcão.
+		alvo.cobrar()
+	elif caixa_na_mao == null:
 		# Pega uma caixa de entrega que esteja na mira.
 		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
 			caixa_na_mao = alvo
@@ -223,14 +226,24 @@ func _atualizar_prompt() -> void:
 	var alvo = _alvo_na_mira()
 	var texto := ""
 
-	if caixa_na_mao == null:
+	var no_caixa := alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar")
+	var cobranca_disponivel := false
+	if no_caixa:
+		if alvo.has_method("pode_cobrar"):
+			cobranca_disponivel = bool(alvo.pode_cobrar())
+		else:
+			cobranca_disponivel = true
+
+	if cobranca_disponivel:
+		texto = "[E] Cobrar Cliente"
+	elif caixa_na_mao == null:
 		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
 			texto = "[E] Pegar Caixa"
 	else:
 		if alvo != null and alvo.is_in_group("prateleira"):
 			var aceita := true
 			if alvo.has_method("aceita_produto"):
-				aceita = alvo.aceita_produto(caixa_na_mao.produto_nome)
+				aceita = bool(alvo.aceita_produto(caixa_na_mao.produto_nome))
 			if aceita:
 				texto = "[E] Abastecer Prateleira"
 			elif alvo.quantidade_atual >= alvo.capacidade_maxima:
