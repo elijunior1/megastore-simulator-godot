@@ -7,6 +7,7 @@ extends RigidBody3D
 ## Categoria do produto transportado: "secos" (padrão) ou "frios".
 @export var categoria: String = "secos"
 
+const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 const TAMANHO = Vector3(0.4, 0.3, 0.4)
 const COR_CAIXA = Color(0.72, 0.52, 0.3)
 const COR_ARROZ = Color(0.93, 0.92, 0.88)
@@ -46,11 +47,55 @@ func _garantir_visual() -> void:
 		caixa_mesh.size = TAMANHO
 		malha.mesh = caixa_mesh
 
-	if malha.material_override == null:
-		var material := StandardMaterial3D.new()
-		material.albedo_color = _cor_do_produto(produto_nome)
-		material.roughness = 0.9
-		malha.material_override = material
+	malha.material_override = TexturasProcedurais.material_papelao()
+	_garantir_etiqueta()
+
+
+func _garantir_etiqueta() -> void:
+	if get_node_or_null("EtiquetaProduto") != null:
+		return
+
+	var frente_z: float = TAMANHO.z * 0.5
+	var fundo: MeshInstance3D = MeshInstance3D.new()
+	fundo.name = "FundoEtiqueta"
+	var mesh_fundo: BoxMesh = BoxMesh.new()
+	mesh_fundo.size = Vector3(0.34, 0.13, 0.008)
+	fundo.mesh = mesh_fundo
+	fundo.position = Vector3(0.0, 0.0, frente_z + 0.006)
+	fundo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material_fundo: StandardMaterial3D = StandardMaterial3D.new()
+	material_fundo.albedo_color = Color(0.96, 0.95, 0.89)
+	material_fundo.roughness = 0.95
+	material_fundo.metallic = 0.0
+	fundo.material_override = material_fundo
+	add_child(fundo)
+
+	# Faixa colorida no topo da etiqueta ajuda a identificar o produto.
+	var faixa: MeshInstance3D = MeshInstance3D.new()
+	faixa.name = "FaixaEtiqueta"
+	var mesh_faixa: BoxMesh = BoxMesh.new()
+	mesh_faixa.size = Vector3(0.34, 0.022, 0.006)
+	faixa.mesh = mesh_faixa
+	faixa.position = Vector3(0.0, 0.048, frente_z + 0.013)
+	faixa.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material_faixa: StandardMaterial3D = StandardMaterial3D.new()
+	material_faixa.albedo_color = _cor_do_produto(produto_nome)
+	material_faixa.roughness = 0.9
+	material_faixa.metallic = 0.0
+	faixa.material_override = material_faixa
+	add_child(faixa)
+
+	var etiqueta: Label3D = Label3D.new()
+	etiqueta.name = "EtiquetaProduto"
+	etiqueta.text = produto_nome.to_upper()
+	etiqueta.font_size = 24
+	etiqueta.pixel_size = 0.0017
+	etiqueta.modulate = Color(0.10, 0.10, 0.12)
+	etiqueta.outline_size = 4
+	etiqueta.outline_modulate = Color(0.96, 0.95, 0.89, 0.9)
+	etiqueta.double_sided = false
+	etiqueta.position = Vector3(0.0, -0.01, frente_z + 0.018)
+	add_child(etiqueta)
 
 
 ## Cor da caixa conforme o produto; nomes desconhecidos usam a cor padrão.

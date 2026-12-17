@@ -11,6 +11,7 @@ const CaixaRegistradoraScript = preload("res://scripts/caixa_registradora.gd")
 const ClienteScript = preload("res://scripts/cliente.gd")
 const ComputadorScript = preload("res://scripts/computador.gd")
 const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
+const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
 # 4 prateleiras em fileira, à esquerda do caixa, para os clientes não cruzarem o balcão.
@@ -84,6 +85,8 @@ func _ready() -> void:
 	_criar_chao()
 	_criar_area_externa()
 	_criar_paredes()
+	_criar_teto_e_luminarias()
+	_criar_vitrine_fachada()
 	_jogador = _criar_jogador()
 	_criar_prateleiras()
 	_criar_geladeiras()
@@ -144,10 +147,7 @@ func _criar_chao() -> void:
 	box.size = Vector3(20.0, 1.0, 20.0)
 	malha.mesh = box
 	malha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.62, 0.65, 0.6)
-	material.roughness = 1.0
-	malha.material_override = material
+	malha.material_override = TexturasProcedurais.material_piso_loja()
 	chao.add_child(malha)
 
 	add_child(chao)
@@ -160,7 +160,8 @@ func _criar_area_externa() -> void:
 		"CalcadaExterna",
 		Vector3(CALCADA_COMPRIMENTO, 0.4, largura_calcada),
 		Vector3(0.0, -0.2, centro_z_calcada),
-		COR_CALCADA_EXTERNA
+		COR_CALCADA_EXTERNA,
+		TexturasProcedurais.material_calcada()
 	)
 
 	var rua_z_fim: float = CALCADA_Z_FIM + RUA_LARGURA
@@ -169,7 +170,8 @@ func _criar_area_externa() -> void:
 		"RuaAsfalto",
 		Vector3(CALCADA_COMPRIMENTO, 0.4, RUA_LARGURA),
 		Vector3(0.0, -0.25, centro_z_rua),
-		COR_ASFALTO
+		COR_ASFALTO,
+		TexturasProcedurais.material_asfalto()
 	)
 
 	# Faixa central tracejada amarela da rua.
@@ -256,21 +258,23 @@ func _criar_poste_placa_zona(nome: String, posicao: Vector3) -> void:
 
 func _criar_paredes() -> void:
 	var centro_y: float = ALTURA_PAREDE * 0.5
+	var material_parede: StandardMaterial3D = TexturasProcedurais.material_parede_loja()
 
 	# Paredes externas (fundo, laterais e frente com vão para a porta).
-	_criar_parede("ParedeFundo", Vector3(20.4, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(0.0, centro_y, -10.0), COR_PAREDE)
-	_criar_parede("ParedeEsquerda", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(-10.0, centro_y, 0.0), COR_PAREDE)
-	_criar_parede("ParedeDireita", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(10.0, centro_y, 0.0), COR_PAREDE)
+	_criar_parede("ParedeFundo", Vector3(20.4, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(0.0, centro_y, -10.0), COR_PAREDE, material_parede)
+	_criar_parede("ParedeEsquerda", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(-10.0, centro_y, 0.0), COR_PAREDE, material_parede)
+	_criar_parede("ParedeDireita", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(10.0, centro_y, 0.0), COR_PAREDE, material_parede)
 
 	var largura_esquerda: float = X_PORTA_MIN - (-10.2)
 	var centro_esquerda: float = (-10.2 + X_PORTA_MIN) * 0.5
-	_criar_parede("ParedeFrenteEsquerda", Vector3(largura_esquerda, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_esquerda, centro_y, 10.0), COR_PAREDE)
+	_criar_parede("ParedeFrenteEsquerda", Vector3(largura_esquerda, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_esquerda, centro_y, 10.0), COR_PAREDE, material_parede)
 
 	var largura_direita: float = 10.2 - X_PORTA_MAX
 	var centro_direita: float = (X_PORTA_MAX + 10.2) * 0.5
-	_criar_parede("ParedeFrenteDireita", Vector3(largura_direita, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_direita, centro_y, 10.0), COR_PAREDE)
+	_criar_parede("ParedeFrenteDireita", Vector3(largura_direita, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_direita, centro_y, 10.0), COR_PAREDE, material_parede)
 
-	# Verga acima da porta (fecha o vão até o teto).
+	# Verga acima da porta (fecha o vão até o teto). Usa cor lisa para não
+	# repetir o rodapé da textura das paredes acima da entrada.
 	var largura_porta: float = X_PORTA_MAX - X_PORTA_MIN
 	var centro_porta: float = (X_PORTA_MIN + X_PORTA_MAX) * 0.5
 	var altura_verga: float = ALTURA_PAREDE - ALTURA_PORTA
@@ -285,15 +289,97 @@ func _criar_paredes() -> void:
 	_criar_decor("FaixaFachadaEsquerda", Vector3(largura_esquerda, 0.35, 0.06), Vector3(centro_esquerda, 2.0, 10.23), COR_FACHADA)
 	_criar_decor("FaixaFachadaDireita", Vector3(largura_direita, 0.35, 0.06), Vector3(centro_direita, 2.0, 10.23), COR_FACHADA)
 
-	# Placa "MEGASTORE" acima da porta (interna e externa).
+	# Placa "MEGASTORE" interna acima da porta (a externa fica na marquise).
 	var y_placa: float = 3.48
 	_criar_decor("PlacaFundoInterna", Vector3(5.2, 0.9, 0.08), Vector3(centro_porta, y_placa, 9.75), COR_PLACA_FUNDO)
-	_criar_decor("PlacaFundoExterna", Vector3(5.2, 0.9, 0.08), Vector3(centro_porta, y_placa, 10.25), COR_PLACA_FUNDO)
 	_criar_label_placa("PlacaMegastoreInterna", Vector3(centro_porta, y_placa, 9.69), 180.0)
-	_criar_label_placa("PlacaMegastoreExterna", Vector3(centro_porta, y_placa, 10.31), 0.0)
+
+	_criar_marquise_fachada(centro_porta)
 
 
-func _criar_parede(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color) -> void:
+func _criar_marquise_fachada(centro_porta: float) -> void:
+	# Toldo listrado inclinado acima da entrada, com o letreiro externo.
+	var marquise: Node3D = Node3D.new()
+	marquise.name = "MarquiseLoja"
+	marquise.position = Vector3(centro_porta, 3.55, 10.80)
+	marquise.rotation_degrees = Vector3(12.0, 0.0, 0.0)
+	add_child(marquise)
+
+	var largura_total: float = 5.6
+	var quantidade_faixas: int = 6
+	var largura_faixa: float = largura_total / float(quantidade_faixas)
+	var cor_listra_clara: Color = Color(0.93, 0.92, 0.88)
+	for i in range(quantidade_faixas):
+		var cor_faixa: Color = COR_FACHADA if i % 2 == 0 else cor_listra_clara
+		var x_faixa: float = -largura_total * 0.5 + largura_faixa * (float(i) + 0.5)
+		var faixa: MeshInstance3D = _criar_malha_box(Vector3(largura_faixa, 0.12, 1.3), Vector3(x_faixa, 0.0, 0.0), cor_faixa)
+		faixa.name = "MarquiseFaixa%d" % (i + 1)
+		marquise.add_child(faixa)
+
+	# Frente vertical do toldo com o letreiro da loja.
+	_criar_decor("MarquiseFrente", Vector3(largura_total, 0.55, 0.09), Vector3(centro_porta, 3.22, 11.42), Color(0.11, 0.26, 0.45))
+	_criar_decor("MarquiseFrenteDetalhe", Vector3(largura_total + 0.06, 0.07, 0.11), Vector3(centro_porta, 3.50, 11.42), COR_FACHADA)
+	_criar_label_placa("PlacaMegastoreExterna", Vector3(centro_porta, 3.22, 11.475), 0.0, 80, 0.0065)
+
+
+func _criar_teto_e_luminarias() -> void:
+	# Teto leve (visual, sem colisão) e painéis LED com emissão.
+	var teto: MeshInstance3D = _criar_malha_box(Vector3(20.4, 0.16, 20.4), Vector3(0.0, ALTURA_PAREDE + 0.08, 0.0), Color(0.88, 0.87, 0.83))
+	teto.name = "TetoLoja"
+	add_child(teto)
+
+	var luminarias: Node3D = Node3D.new()
+	luminarias.name = "LuminariasLED"
+	add_child(luminarias)
+	var material_led: StandardMaterial3D = TexturasProcedurais.material_luminaria_led()
+	var xs: Array[float] = [-5.5, 0.0, 5.5]
+	var zs: Array[float] = [-6.0, -1.5, 3.0, 7.5]
+	var indice: int = 0
+	for z in zs:
+		for x in xs:
+			indice += 1
+			var painel: MeshInstance3D = MeshInstance3D.new()
+			painel.name = "PainelLED%d" % indice
+			var mesh: BoxMesh = BoxMesh.new()
+			mesh.size = Vector3(1.6, 0.06, 0.55)
+			painel.mesh = mesh
+			painel.position = Vector3(x, ALTURA_PAREDE - 0.03, z)
+			painel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			painel.material_override = material_led
+			luminarias.add_child(painel)
+
+
+func _criar_vitrine_fachada() -> void:
+	var z_face: float = 10.0 + ESPESSURA_PAREDE * 0.5
+	var material_vidro: StandardMaterial3D = TexturasProcedurais.material_vidro_vitrine()
+	_criar_vitrine_individual("VitrineEsquerda1", -6.2, 4.2, 2.4, z_face, material_vidro)
+	_criar_vitrine_individual("VitrineEsquerda2", -0.8, 4.2, 2.4, z_face, material_vidro)
+	_criar_vitrine_individual("VitrineDireita", 8.8, 1.8, 2.4, z_face, material_vidro)
+
+
+func _criar_vitrine_individual(nome: String, centro_x: float, largura: float, altura: float, z_face: float, material_vidro: StandardMaterial3D) -> void:
+	var centro_y: float = 1.70
+	var z_vidro: float = z_face + 0.03
+	var vidro: MeshInstance3D = MeshInstance3D.new()
+	vidro.name = nome + "Vidro"
+	var mesh_vidro: BoxMesh = BoxMesh.new()
+	mesh_vidro.size = Vector3(largura, altura, 0.04)
+	vidro.mesh = mesh_vidro
+	vidro.position = Vector3(centro_x, centro_y, z_vidro)
+	vidro.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	vidro.material_override = material_vidro
+	add_child(vidro)
+
+	var cor_moldura: Color = Color(0.10, 0.24, 0.40)
+	var z_moldura: float = z_vidro + 0.03
+	_criar_decor(nome + "MolduraTopo", Vector3(largura + 0.18, 0.10, 0.10), Vector3(centro_x, centro_y + altura * 0.5 + 0.05, z_moldura), cor_moldura)
+	_criar_decor(nome + "MolduraBase", Vector3(largura + 0.18, 0.12, 0.14), Vector3(centro_x, centro_y - altura * 0.5 - 0.06, z_moldura), cor_moldura)
+	_criar_decor(nome + "MolduraEsq", Vector3(0.10, altura, 0.10), Vector3(centro_x - largura * 0.5 - 0.05, centro_y, z_moldura), cor_moldura)
+	_criar_decor(nome + "MolduraDir", Vector3(0.10, altura, 0.10), Vector3(centro_x + largura * 0.5 + 0.05, centro_y, z_moldura), cor_moldura)
+	_criar_decor(nome + "Montante", Vector3(0.06, altura, 0.08), Vector3(centro_x, centro_y, z_moldura), cor_moldura)
+
+
+func _criar_parede(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color, material_proprio: StandardMaterial3D = null) -> void:
 	var parede: StaticBody3D = StaticBody3D.new()
 	parede.name = nome
 	parede.position = posicao
@@ -305,7 +391,7 @@ func _criar_parede(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color)
 	colisao.shape = forma
 	parede.add_child(colisao)
 
-	var malha: MeshInstance3D = _criar_malha_box(tamanho, Vector3.ZERO, cor)
+	var malha: MeshInstance3D = _criar_malha_box(tamanho, Vector3.ZERO, cor, material_proprio)
 	malha.name = "Malha"
 	parede.add_child(malha)
 
@@ -318,27 +404,30 @@ func _criar_decor(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color) 
 	add_child(decor)
 
 
-func _criar_malha_box(tamanho: Vector3, posicao: Vector3, cor: Color) -> MeshInstance3D:
+func _criar_malha_box(tamanho: Vector3, posicao: Vector3, cor: Color, material_proprio: StandardMaterial3D = null) -> MeshInstance3D:
 	var malha: MeshInstance3D = MeshInstance3D.new()
 	var box: BoxMesh = BoxMesh.new()
 	box.size = tamanho
 	malha.mesh = box
 	malha.position = posicao
 	malha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var material: StandardMaterial3D = StandardMaterial3D.new()
-	material.albedo_color = cor
-	material.roughness = 0.95
-	material.metallic = 0.0
-	malha.material_override = material
+	if material_proprio != null:
+		malha.material_override = material_proprio
+	else:
+		var material: StandardMaterial3D = StandardMaterial3D.new()
+		material.albedo_color = cor
+		material.roughness = 0.95
+		material.metallic = 0.0
+		malha.material_override = material
 	return malha
 
 
-func _criar_label_placa(nome: String, posicao: Vector3, rotacao_y_graus: float) -> void:
+func _criar_label_placa(nome: String, posicao: Vector3, rotacao_y_graus: float, tamanho_fonte: int = 96, tamanho_pixel: float = 0.0075) -> void:
 	var placa: Label3D = Label3D.new()
 	placa.name = nome
 	placa.text = "MEGASTORE"
-	placa.font_size = 96
-	placa.pixel_size = 0.0075
+	placa.font_size = tamanho_fonte
+	placa.pixel_size = tamanho_pixel
 	placa.modulate = Color(1.0, 0.90, 0.45)
 	placa.outline_size = 8
 	placa.outline_modulate = Color(0.02, 0.05, 0.1, 0.9)

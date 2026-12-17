@@ -34,6 +34,17 @@ const COR_GELADEIRA_CORPO = Color(0.90, 0.93, 0.96)
 const COR_GELADEIRA_FRENTE = Color(0.72, 0.89, 0.97)
 const COR_GELADEIRA_PORTA = Color(0.80, 0.92, 0.98)
 const COR_GELADEIRA_PRATELEIRA = Color(0.66, 0.74, 0.80)
+const COR_ESTRUTURA_METAL: Color = Color(0.64, 0.68, 0.72)
+const COR_BANDEJA_PRATELEIRA: Color = Color(0.78, 0.72, 0.63)
+const COR_FUNDO_PRATELEIRA: Color = Color(0.52, 0.54, 0.57)
+const COR_TAMPA_LEITE: Color = Color(0.20, 0.48, 0.82)
+const COR_TAMPA_REFRIGERANTE: Color = Color(0.82, 0.16, 0.16)
+const COR_TAMPA_OLEO: Color = Color(0.86, 0.20, 0.16)
+const COR_ROTULO_ARROZ: Color = Color(0.20, 0.42, 0.78)
+const COR_ROTULO_FEIJAO: Color = Color(0.80, 0.22, 0.18)
+const COR_ROTULO_CAFE: Color = Color(0.86, 0.66, 0.22)
+const COR_ROTULO_GARRAFA: Color = Color(0.95, 0.94, 0.90)
+const PRODUTOS_GARRAFA: Array[String] = ["Óleo 900ml", "Leite 1L", "Refrigerante 2L"]
 const PRECOS_PADRAO = {
 	"Arroz 5kg": 15.0,
 	"Feijão 1kg": 8.0,
@@ -47,6 +58,8 @@ const CATEGORIAS_PRODUTO = {
 	"Refrigerante 2L": "frios",
 }
 const CATEGORIA_PADRAO = "secos"
+
+static var _cache_materiais: Dictionary = {}
 
 var _container_produtos: Node3D
 var _label_produto: Label3D
@@ -70,29 +83,30 @@ func _garantir_estrutura() -> void:
 	if tipo_movel == "geladeira":
 		_garantir_estrutura_geladeira()
 		return
+	if get_node_or_null("EstruturaMetalica") != null:
+		return
 
-	var malha: MeshInstance3D = null
-	for filho in get_children():
-		if filho is MeshInstance3D:
-			malha = filho
-			break
+	# Estrutura metálica aberta: colunas finas nos cantos, travessas e bandejas.
+	var estrutura: Node3D = Node3D.new()
+	estrutura.name = "EstruturaMetalica"
+	add_child(estrutura)
 
-	if malha == null:
-		malha = MeshInstance3D.new()
-		malha.name = "Estrutura"
-		malha.position = Vector3(0.0, TAMANHO_ESTRUTURA.y * 0.5, 0.0)
-		add_child(malha)
+	var posicoes_colunas: Array[Vector3] = [
+		Vector3(-0.72, 0.9, -0.20),
+		Vector3(0.72, 0.9, -0.20),
+		Vector3(-0.72, 0.9, 0.20),
+		Vector3(0.72, 0.9, 0.20),
+	]
+	for i in range(posicoes_colunas.size()):
+		_criar_bloco("Coluna%d" % (i + 1), Vector3(0.07, 1.8, 0.07), posicoes_colunas[i], COR_ESTRUTURA_METAL, 0.45, estrutura)
 
-	if malha.mesh == null:
-		var caixa_mesh := BoxMesh.new()
-		caixa_mesh.size = TAMANHO_ESTRUTURA
-		malha.mesh = caixa_mesh
+	_criar_bloco("TravessaFrontalInferior", Vector3(1.44, 0.06, 0.06), Vector3(0.0, 0.08, 0.20), COR_ESTRUTURA_METAL, 0.45, estrutura)
+	_criar_bloco("TravessaFrontalSuperior", Vector3(1.44, 0.06, 0.06), Vector3(0.0, 1.72, 0.20), COR_ESTRUTURA_METAL, 0.45, estrutura)
+	_criar_bloco("FundoPrateleira", Vector3(1.42, 1.64, 0.04), Vector3(0.0, 0.9, -0.20), COR_FUNDO_PRATELEIRA, 0.85, estrutura)
 
-	if malha.material_override == null:
-		var material := StandardMaterial3D.new()
-		material.albedo_color = Color(0.45, 0.33, 0.22)
-		material.roughness = 0.95
-		malha.material_override = material
+	var alturas_bandejas: Array[float] = [0.05, 0.42, 0.92, 1.42, 1.76]
+	for i in range(alturas_bandejas.size()):
+		_criar_bloco("Bandeja%d" % (i + 1), Vector3(1.42, 0.05, 0.42), Vector3(0.0, alturas_bandejas[i], 0.0), COR_BANDEJA_PRATELEIRA, 0.80, estrutura)
 
 
 func _garantir_estrutura_geladeira() -> void:
@@ -120,6 +134,10 @@ func _garantir_estrutura_geladeira() -> void:
 
 
 func _criar_bloco_geladeira(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color) -> void:
+	_criar_bloco(nome, tamanho, posicao, cor, 0.85, self)
+
+
+func _criar_bloco(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color, rugosidade: float, pai: Node3D) -> MeshInstance3D:
 	var bloco: MeshInstance3D = MeshInstance3D.new()
 	bloco.name = nome
 	var mesh: BoxMesh = BoxMesh.new()
@@ -127,11 +145,21 @@ func _criar_bloco_geladeira(nome: String, tamanho: Vector3, posicao: Vector3, co
 	bloco.mesh = mesh
 	bloco.position = posicao
 	bloco.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bloco.material_override = _obter_material(cor, rugosidade)
+	pai.add_child(bloco)
+	return bloco
+
+
+func _obter_material(cor: Color, rugosidade: float) -> StandardMaterial3D:
+	var chave: String = "%s_%.2f" % [cor.to_html(false), rugosidade]
+	if _cache_materiais.has(chave):
+		return _cache_materiais[chave] as StandardMaterial3D
 	var material: StandardMaterial3D = StandardMaterial3D.new()
 	material.albedo_color = cor
-	material.roughness = 0.85
-	bloco.material_override = material
-	add_child(bloco)
+	material.roughness = rugosidade
+	material.metallic = 0.0
+	_cache_materiais[chave] = material
+	return material
 
 
 func _garantir_colisao() -> void:
@@ -273,33 +301,109 @@ func _atualizar_produtos() -> void:
 		_container_produtos.remove_child(filho)
 		filho.queue_free()
 
-	var total := clampi(quantidade_atual, 0, capacidade_maxima)
-	var cor_base := _cor_do_produto(produto_aceito)
+	var total: int = clampi(quantidade_atual, 0, capacidade_maxima)
+	var cor_base: Color = _cor_do_produto(produto_aceito)
 	var colunas: Array = COLUNAS_GELADEIRA if tipo_movel == "geladeira" else COLUNAS
-	var profundidade_produto: float = 0.08 if tipo_movel == "geladeira" else 0.33
+	var z_produto: float = 0.05 if tipo_movel == "geladeira" else 0.02
 
 	for i in range(total):
-		var nivel := floori(float(i) / float(POR_NIVEL))
+		var nivel: int = floori(float(i) / float(POR_NIVEL))
 		if nivel >= TOTAL_NIVEIS:
 			break
-		var coluna := i % POR_NIVEL
-
-		var cubo := MeshInstance3D.new()
-		cubo.name = "Produto%d" % i
-		var mesh := BoxMesh.new()
-		mesh.size = TAMANHO_PRODUTO
-		cubo.mesh = mesh
-		cubo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-		var material := StandardMaterial3D.new()
-		material.albedo_color = cor_base.darkened(0.08 * float(i % 2))
-		material.roughness = 0.8
-		cubo.material_override = material
-
-		cubo.position = Vector3(float(colunas[coluna]), float(ALTURA_NIVEIS[nivel]), profundidade_produto)
-		_container_produtos.add_child(cubo)
+		var coluna: int = i % POR_NIVEL
+		var base_y: float = float(ALTURA_NIVEIS[nivel]) - 0.10
+		var posicao: Vector3 = Vector3(float(colunas[coluna]), base_y, z_produto)
+		var cor_item: Color = cor_base.darkened(0.10 * float(i % 2))
+		_criar_produto_visual(i, produto_aceito, posicao, cor_item)
 
 	_atualizar_label()
+
+
+func _criar_produto_visual(indice: int, nome: String, posicao: Vector3, cor: Color) -> void:
+	var produto: Node3D = Node3D.new()
+	produto.name = "Produto%d" % indice
+	produto.position = posicao
+	_container_produtos.add_child(produto)
+
+	if PRODUTOS_GARRAFA.has(nome):
+		_criar_garrafa_produto(produto, nome, cor)
+	else:
+		_criar_pacote_produto(produto, nome, cor)
+
+
+func _criar_garrafa_produto(produto: Node3D, nome: String, cor: Color) -> void:
+	var corpo: MeshInstance3D = MeshInstance3D.new()
+	corpo.name = "Corpo"
+	var cilindro: CylinderMesh = CylinderMesh.new()
+	cilindro.top_radius = 0.065
+	cilindro.bottom_radius = 0.075
+	cilindro.height = 0.25
+	cilindro.radial_segments = 10
+	cilindro.rings = 1
+	corpo.mesh = cilindro
+	corpo.position = Vector3(0.0, 0.125, 0.0)
+	corpo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	corpo.material_override = _obter_material(cor, 0.55)
+	produto.add_child(corpo)
+
+	# Rótulo claro envolvendo o corpo da garrafa.
+	var rotulo: MeshInstance3D = MeshInstance3D.new()
+	rotulo.name = "Rotulo"
+	var cilindro_rotulo: CylinderMesh = CylinderMesh.new()
+	cilindro_rotulo.top_radius = 0.077
+	cilindro_rotulo.bottom_radius = 0.078
+	cilindro_rotulo.height = 0.10
+	cilindro_rotulo.radial_segments = 10
+	cilindro_rotulo.rings = 1
+	rotulo.mesh = cilindro_rotulo
+	rotulo.position = Vector3(0.0, 0.11, 0.0)
+	rotulo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rotulo.material_override = _obter_material(COR_ROTULO_GARRAFA, 0.8)
+	produto.add_child(rotulo)
+
+	# Tampa colorida no topo.
+	var tampa: MeshInstance3D = MeshInstance3D.new()
+	tampa.name = "Tampa"
+	var cilindro_tampa: CylinderMesh = CylinderMesh.new()
+	cilindro_tampa.top_radius = 0.035
+	cilindro_tampa.bottom_radius = 0.035
+	cilindro_tampa.height = 0.05
+	cilindro_tampa.radial_segments = 8
+	cilindro_tampa.rings = 1
+	tampa.mesh = cilindro_tampa
+	tampa.position = Vector3(0.0, 0.275, 0.0)
+	tampa.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tampa.material_override = _obter_material(_cor_tampa_produto(nome), 0.5)
+	produto.add_child(tampa)
+
+
+func _criar_pacote_produto(produto: Node3D, nome: String, cor: Color) -> void:
+	_criar_bloco("Corpo", Vector3(0.22, 0.26, 0.12), Vector3(0.0, 0.13, 0.0), cor, 0.85, produto)
+	var cor_rotulo: Color = _cor_rotulo_produto(nome)
+	_criar_bloco("Rotulo", Vector3(0.17, 0.15, 0.012), Vector3(0.0, 0.14, 0.066), cor_rotulo, 0.70, produto)
+	_criar_bloco("FaixaRotulo", Vector3(0.17, 0.035, 0.006), Vector3(0.0, 0.095, 0.073), Color(0.96, 0.95, 0.90), 0.75, produto)
+
+
+func _cor_tampa_produto(nome: String) -> Color:
+	match nome:
+		"Leite 1L":
+			return COR_TAMPA_LEITE
+		"Refrigerante 2L":
+			return COR_TAMPA_REFRIGERANTE
+		"Óleo 900ml":
+			return COR_TAMPA_OLEO
+	return Color(0.85, 0.85, 0.85)
+
+
+func _cor_rotulo_produto(nome: String) -> Color:
+	match nome:
+		"Arroz 5kg":
+			return COR_ROTULO_ARROZ
+		"Feijão 1kg":
+			return COR_ROTULO_FEIJAO
+		"Café 500g":
+			return COR_ROTULO_CAFE
+	return Color(0.92, 0.90, 0.84)
 
 
 func _atualizar_label() -> void:
