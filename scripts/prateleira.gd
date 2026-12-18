@@ -3,19 +3,42 @@ extends StaticBody3D
 ## Exibe cubos coloridos conforme a quantidade atual aumenta.
 
 @export var tipo_movel: String = "prateleira"
-@export var capacidade_maxima: int = 12
+@export var capacidade_maxima: int = 24
 @export var produto_aceito: String = ""
 @export var quantidade_atual: int = 0
 @export var preco_venda: float = 15.0
 
+const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
+
 const TAMANHO_ESTRUTURA = Vector3(1.5, 1.8, 0.5)
 const TAMANHO_GELADEIRA = Vector3(1.4, 2.1, 0.65)
-const POR_NIVEL = 4
+const CAPACIDADE_PADRAO: int = 24
 const TOTAL_NIVEIS = 3
 const ALTURA_NIVEIS = [0.55, 1.05, 1.55]
-const COLUNAS = [-0.525, -0.175, 0.175, 0.525]
-const COLUNAS_GELADEIRA = [-0.42, -0.14, 0.14, 0.42]
-const TAMANHO_PRODUTO = Vector3(0.26, 0.22, 0.2)
+const LINHAS_PRATELEIRA: Array[float] = [0.10, -0.05]
+const LINHAS_GELADEIRA: Array[float] = [0.21, 0.09]
+const LARGURA_UTIL_PRATELEIRA: float = 1.30
+const LARGURA_UTIL_GELADEIRA: float = 0.98
+const COLUNAS_POR_PRODUTO = {
+	"Arroz 5kg": 4,
+	"Feijão 1kg": 6,
+	"Café 500g": 6,
+	"Óleo 900ml": 6,
+	"Leite 1L": 6,
+	"Refrigerante 2L": 4,
+}
+const COLUNAS_PADRAO: int = 4
+
+# Dimensões reais (largura x altura x profundidade, em metros).
+const TAMANHO_ARROZ = Vector3(0.24, 0.32, 0.11)
+const TAMANHO_FEIJAO = Vector3(0.14, 0.20, 0.07)
+const TAMANHO_CAFE = Vector3(0.11, 0.17, 0.08)
+const TAMANHO_LEITE = Vector3(0.075, 0.20, 0.075)
+const RAIO_OLEO: float = 0.042
+const ALTURA_OLEO: float = 0.24
+const RAIO_REFRIGERANTE: float = 0.055
+const ALTURA_REFRIGERANTE: float = 0.31
+const PRODUTOS_GARRAFA: Array[String] = ["Óleo 900ml", "Refrigerante 2L"]
 const CORES_PRODUTO = [
 	Color(0.85, 0.25, 0.22),
 	Color(0.22, 0.55, 0.88),
@@ -27,7 +50,7 @@ const CORES_PRODUTO = [
 const COR_ARROZ = Color(0.93, 0.92, 0.88)
 const COR_FEIJAO = Color(0.45, 0.27, 0.16)
 const COR_CAFE = Color(0.14, 0.11, 0.10)
-const COR_LEITE = Color(0.62, 0.82, 0.96)
+const COR_LEITE = Color(0.93, 0.96, 0.99)
 const COR_REFRIGERANTE = Color(0.25, 0.72, 0.38)
 const COR_OLEO = Color(0.94, 0.76, 0.18)
 const COR_GELADEIRA_CORPO = Color(0.90, 0.93, 0.96)
@@ -40,11 +63,6 @@ const COR_FUNDO_PRATELEIRA: Color = Color(0.52, 0.54, 0.57)
 const COR_TAMPA_LEITE: Color = Color(0.20, 0.48, 0.82)
 const COR_TAMPA_REFRIGERANTE: Color = Color(0.82, 0.16, 0.16)
 const COR_TAMPA_OLEO: Color = Color(0.86, 0.20, 0.16)
-const COR_ROTULO_ARROZ: Color = Color(0.20, 0.42, 0.78)
-const COR_ROTULO_FEIJAO: Color = Color(0.80, 0.22, 0.18)
-const COR_ROTULO_CAFE: Color = Color(0.86, 0.66, 0.22)
-const COR_ROTULO_GARRAFA: Color = Color(0.95, 0.94, 0.90)
-const PRODUTOS_GARRAFA: Array[String] = ["Óleo 900ml", "Leite 1L", "Refrigerante 2L"]
 const PRECOS_PADRAO = {
 	"Arroz 5kg": 15.0,
 	"Feijão 1kg": 8.0,
@@ -219,6 +237,7 @@ func adicionar_produto(nome: String) -> bool:
 
 	if produto_aceito.is_empty():
 		produto_aceito = nome
+		capacidade_maxima = _capacidade_para_produto(nome)
 		# Usa o preço atual do computador (ou o sugerido, se ele ainda não existir).
 		preco_venda = _preco_atual_do_produto(nome)
 
@@ -245,9 +264,14 @@ func obter_estado_salvamento() -> Dictionary:
 ## Restaura produto, estoque e preço a partir do save.
 func restaurar_estado(produto: String, quantidade: int, preco: float) -> void:
 	produto_aceito = produto if quantidade > 0 else ""
+	if produto_aceito.is_empty():
+		capacidade_maxima = CAPACIDADE_PADRAO
+	else:
+		capacidade_maxima = _capacidade_para_produto(produto_aceito)
 	quantidade_atual = clampi(quantidade, 0, capacidade_maxima)
 	if quantidade_atual <= 0:
 		produto_aceito = ""
+		capacidade_maxima = CAPACIDADE_PADRAO
 	if preco > 0.0:
 		preco_venda = preco
 	elif not produto_aceito.is_empty():
@@ -289,6 +313,7 @@ func retirar_produto() -> Dictionary:
 	if quantidade_atual <= 0:
 		quantidade_atual = 0
 		produto_aceito = ""
+		capacidade_maxima = CAPACIDADE_PADRAO
 	_atualizar_produtos()
 	return {"sucesso": true, "nome": nome, "preco": preco}
 
@@ -302,86 +327,233 @@ func _atualizar_produtos() -> void:
 		filho.queue_free()
 
 	var total: int = clampi(quantidade_atual, 0, capacidade_maxima)
-	var cor_base: Color = _cor_do_produto(produto_aceito)
-	var colunas: Array = COLUNAS_GELADEIRA if tipo_movel == "geladeira" else COLUNAS
-	var z_produto: float = 0.05 if tipo_movel == "geladeira" else 0.02
-
-	for i in range(total):
-		var nivel: int = floori(float(i) / float(POR_NIVEL))
-		if nivel >= TOTAL_NIVEIS:
-			break
-		var coluna: int = i % POR_NIVEL
-		var base_y: float = float(ALTURA_NIVEIS[nivel]) - 0.10
-		var posicao: Vector3 = Vector3(float(colunas[coluna]), base_y, z_produto)
-		var cor_item: Color = cor_base.darkened(0.10 * float(i % 2))
-		_criar_produto_visual(i, produto_aceito, posicao, cor_item)
+	if total > 0 and not produto_aceito.is_empty():
+		var colunas: Array[float] = _posicoes_colunas(_quantidade_colunas(produto_aceito))
+		var linhas: Array[float] = _linhas_profundidade()
+		var slots_por_nivel: int = colunas.size() * linhas.size()
+		for i in range(total):
+			var nivel: int = floori(float(i) / float(slots_por_nivel))
+			if nivel >= TOTAL_NIVEIS:
+				break
+			var restante: int = i % slots_por_nivel
+			var linha: int = floori(float(restante) / float(colunas.size()))
+			var coluna: int = restante % colunas.size()
+			var base_y: float = float(ALTURA_NIVEIS[nivel]) - 0.10
+			var posicao: Vector3 = Vector3(colunas[coluna], base_y, linhas[linha])
+			_criar_produto_visual(i, produto_aceito, posicao)
 
 	_atualizar_label()
 
 
-func _criar_produto_visual(indice: int, nome: String, posicao: Vector3, cor: Color) -> void:
+func _quantidade_colunas(nome: String) -> int:
+	var colunas: int = int(COLUNAS_POR_PRODUTO.get(nome, COLUNAS_PADRAO))
+	return maxi(colunas, 1)
+
+
+func _linhas_profundidade() -> Array[float]:
+	if tipo_movel == "geladeira":
+		return LINHAS_GELADEIRA
+	return LINHAS_PRATELEIRA
+
+
+func _capacidade_para_produto(nome: String) -> int:
+	return _quantidade_colunas(nome) * _linhas_profundidade().size() * TOTAL_NIVEIS
+
+
+func _posicoes_colunas(quantidade: int) -> Array[float]:
+	var posicoes: Array[float] = []
+	if quantidade <= 0:
+		return posicoes
+	var largura_util: float = LARGURA_UTIL_GELADEIRA if tipo_movel == "geladeira" else LARGURA_UTIL_PRATELEIRA
+	var passo: float = largura_util / float(quantidade)
+	for i in range(quantidade):
+		posicoes.append(-largura_util * 0.5 + (float(i) + 0.5) * passo)
+	return posicoes
+
+
+func _criar_produto_visual(indice: int, nome: String, posicao: Vector3) -> void:
 	var produto: Node3D = Node3D.new()
 	produto.name = "Produto%d" % indice
 	produto.position = posicao
 	_container_produtos.add_child(produto)
 
 	if PRODUTOS_GARRAFA.has(nome):
-		_criar_garrafa_produto(produto, nome, cor)
+		_criar_garrafa_produto(produto, nome)
 	else:
-		_criar_pacote_produto(produto, nome, cor)
+		_criar_pacote_produto(produto, nome)
 
 
-func _criar_garrafa_produto(produto: Node3D, nome: String, cor: Color) -> void:
-	var corpo: MeshInstance3D = MeshInstance3D.new()
-	corpo.name = "Corpo"
+func _criar_garrafa_produto(produto: Node3D, nome: String) -> void:
+	if nome == "Óleo 900ml":
+		_criar_oleo_produto(produto, nome)
+	else:
+		_criar_refrigerante_produto(produto, nome)
+
+
+func _criar_oleo_produto(produto: Node3D, nome: String) -> void:
+	# Óleo 900ml: frasco fino (raio 0,042 m, altura 0,24 m) com tampa vermelha.
+	_criar_cilindro(
+		"Corpo",
+		RAIO_OLEO * 0.94,
+		RAIO_OLEO,
+		ALTURA_OLEO,
+		Vector3(0.0, ALTURA_OLEO * 0.5, 0.0),
+		Color(0.90, 0.69, 0.14),
+		0.35,
+		10,
+		produto
+	)
+	_criar_cilindro(
+		"Gargalo",
+		0.020,
+		0.024,
+		0.026,
+		Vector3(0.0, ALTURA_OLEO + 0.013, 0.0),
+		Color(0.86, 0.64, 0.12),
+		0.40,
+		8,
+		produto
+	)
+	_criar_cilindro(
+		"Tampa",
+		0.022,
+		0.022,
+		0.028,
+		Vector3(0.0, ALTURA_OLEO + 0.026 + 0.014, 0.0),
+		COR_TAMPA_OLEO,
+		0.50,
+		8,
+		produto
+	)
+	_criar_painel_rotulo(
+		"Rotulo",
+		Vector3(0.062, 0.083, 0.006),
+		Vector3(0.0, 0.112, RAIO_OLEO),
+		produto,
+		nome
+	)
+
+
+func _criar_refrigerante_produto(produto: Node3D, nome: String) -> void:
+	# Refrigerante 2L: garrafa PET (raio 0,055 m, altura 0,31 m) com ombro e tampa.
+	_criar_cilindro(
+		"Corpo",
+		RAIO_REFRIGERANTE,
+		RAIO_REFRIGERANTE,
+		ALTURA_REFRIGERANTE,
+		Vector3(0.0, ALTURA_REFRIGERANTE * 0.5, 0.0),
+		Color(0.55, 0.30, 0.08),
+		0.28,
+		12,
+		produto
+	)
+	_criar_cilindro(
+		"Ombro",
+		0.023,
+		0.052,
+		0.045,
+		Vector3(0.0, ALTURA_REFRIGERANTE + 0.0225, 0.0),
+		Color(0.55, 0.30, 0.08),
+		0.28,
+		12,
+		produto
+	)
+	_criar_cilindro(
+		"Tampa",
+		0.026,
+		0.026,
+		0.028,
+		Vector3(0.0, ALTURA_REFRIGERANTE + 0.045 + 0.014, 0.0),
+		COR_TAMPA_REFRIGERANTE,
+		0.50,
+		8,
+		produto
+	)
+	_criar_painel_rotulo(
+		"Rotulo",
+		Vector3(0.078, 0.104, 0.006),
+		Vector3(0.0, 0.145, RAIO_REFRIGERANTE),
+		produto,
+		nome
+	)
+
+
+func _criar_cilindro(
+	nome: String,
+	raio_topo: float,
+	raio_base: float,
+	altura: float,
+	posicao: Vector3,
+	cor: Color,
+	rugosidade: float,
+	segmentos: int,
+	pai: Node3D
+) -> MeshInstance3D:
+	var malha: MeshInstance3D = MeshInstance3D.new()
+	malha.name = nome
 	var cilindro: CylinderMesh = CylinderMesh.new()
-	cilindro.top_radius = 0.065
-	cilindro.bottom_radius = 0.075
-	cilindro.height = 0.25
-	cilindro.radial_segments = 10
+	cilindro.top_radius = raio_topo
+	cilindro.bottom_radius = raio_base
+	cilindro.height = altura
+	cilindro.radial_segments = segmentos
 	cilindro.rings = 1
-	corpo.mesh = cilindro
-	corpo.position = Vector3(0.0, 0.125, 0.0)
-	corpo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	corpo.material_override = _obter_material(cor, 0.55)
-	produto.add_child(corpo)
-
-	# Rótulo claro envolvendo o corpo da garrafa.
-	var rotulo: MeshInstance3D = MeshInstance3D.new()
-	rotulo.name = "Rotulo"
-	var cilindro_rotulo: CylinderMesh = CylinderMesh.new()
-	cilindro_rotulo.top_radius = 0.077
-	cilindro_rotulo.bottom_radius = 0.078
-	cilindro_rotulo.height = 0.10
-	cilindro_rotulo.radial_segments = 10
-	cilindro_rotulo.rings = 1
-	rotulo.mesh = cilindro_rotulo
-	rotulo.position = Vector3(0.0, 0.11, 0.0)
-	rotulo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rotulo.material_override = _obter_material(COR_ROTULO_GARRAFA, 0.8)
-	produto.add_child(rotulo)
-
-	# Tampa colorida no topo.
-	var tampa: MeshInstance3D = MeshInstance3D.new()
-	tampa.name = "Tampa"
-	var cilindro_tampa: CylinderMesh = CylinderMesh.new()
-	cilindro_tampa.top_radius = 0.035
-	cilindro_tampa.bottom_radius = 0.035
-	cilindro_tampa.height = 0.05
-	cilindro_tampa.radial_segments = 8
-	cilindro_tampa.rings = 1
-	tampa.mesh = cilindro_tampa
-	tampa.position = Vector3(0.0, 0.275, 0.0)
-	tampa.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	tampa.material_override = _obter_material(_cor_tampa_produto(nome), 0.5)
-	produto.add_child(tampa)
+	malha.mesh = cilindro
+	malha.position = posicao
+	malha.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	malha.material_override = _obter_material(cor, rugosidade)
+	pai.add_child(malha)
+	return malha
 
 
-func _criar_pacote_produto(produto: Node3D, nome: String, cor: Color) -> void:
-	_criar_bloco("Corpo", Vector3(0.22, 0.26, 0.12), Vector3(0.0, 0.13, 0.0), cor, 0.85, produto)
-	var cor_rotulo: Color = _cor_rotulo_produto(nome)
-	_criar_bloco("Rotulo", Vector3(0.17, 0.15, 0.012), Vector3(0.0, 0.14, 0.066), cor_rotulo, 0.70, produto)
-	_criar_bloco("FaixaRotulo", Vector3(0.17, 0.035, 0.006), Vector3(0.0, 0.095, 0.073), Color(0.96, 0.95, 0.90), 0.75, produto)
+func _criar_pacote_produto(produto: Node3D, nome: String) -> void:
+	var tamanho: Vector3 = TAMANHO_ARROZ
+	match nome:
+		"Feijão 1kg":
+			tamanho = TAMANHO_FEIJAO
+		"Café 500g":
+			tamanho = TAMANHO_CAFE
+		"Leite 1L":
+			tamanho = TAMANHO_LEITE
+	var cor: Color = _cor_do_produto(nome)
+	var rugosidade: float = 0.78 if nome == "Leite 1L" else 0.86
+	_criar_bloco("Corpo", tamanho, Vector3(0.0, tamanho.y * 0.5, 0.0), cor, rugosidade, produto)
+
+	# Rótulo frontal com a marca falsificada, mantendo a proporção 96x128.
+	var largura_rotulo: float = tamanho.x * 0.80
+	var altura_rotulo: float = largura_rotulo / 0.75
+	if altura_rotulo > tamanho.y * 0.86:
+		altura_rotulo = tamanho.y * 0.86
+		largura_rotulo = altura_rotulo * 0.75
+	_criar_painel_rotulo(
+		"Rotulo",
+		Vector3(largura_rotulo, altura_rotulo, 0.006),
+		Vector3(0.0, tamanho.y * 0.53, tamanho.z * 0.5 + 0.001),
+		produto,
+		nome
+	)
+
+	if nome == "Leite 1L":
+		_criar_bloco(
+			"FaixaTopo",
+			Vector3(tamanho.x + 0.002, 0.024, tamanho.z + 0.002),
+			Vector3(0.0, tamanho.y - 0.012, 0.0),
+			COR_TAMPA_LEITE,
+			0.80,
+			produto
+		)
+
+
+func _criar_painel_rotulo(nome_no: String, tamanho: Vector3, posicao: Vector3, pai: Node3D, produto: String) -> MeshInstance3D:
+	var painel: MeshInstance3D = MeshInstance3D.new()
+	painel.name = nome_no
+	var caixa: BoxMesh = BoxMesh.new()
+	caixa.size = tamanho
+	painel.mesh = caixa
+	painel.position = posicao
+	painel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	painel.material_override = TexturasProcedurais.material_rotulo_produto(produto)
+	pai.add_child(painel)
+	return painel
 
 
 func _cor_tampa_produto(nome: String) -> Color:
@@ -393,17 +565,6 @@ func _cor_tampa_produto(nome: String) -> Color:
 		"Óleo 900ml":
 			return COR_TAMPA_OLEO
 	return Color(0.85, 0.85, 0.85)
-
-
-func _cor_rotulo_produto(nome: String) -> Color:
-	match nome:
-		"Arroz 5kg":
-			return COR_ROTULO_ARROZ
-		"Feijão 1kg":
-			return COR_ROTULO_FEIJAO
-		"Café 500g":
-			return COR_ROTULO_CAFE
-	return Color(0.92, 0.90, 0.84)
 
 
 func _atualizar_label() -> void:

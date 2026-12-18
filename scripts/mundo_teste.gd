@@ -12,6 +12,7 @@ const ClienteScript = preload("res://scripts/cliente.gd")
 const ComputadorScript = preload("res://scripts/computador.gd")
 const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
 const PortaAutomaticaScript = preload("res://scripts/porta_automatica.gd")
+const SuporteCestinhasScript = preload("res://scripts/suporte_cestinhas.gd")
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
@@ -26,6 +27,8 @@ const POSICOES_CAIXAS = [Vector3(-0.8, 0.4, 1.6), Vector3(0.8, 0.4, 1.6)]
 const POSICAO_CAIXA_REGISTRADORA = Vector3(4.6, 0.0, 3.0)
 # Computador no canto frontal esquerdo, sem bloquear o caminho até o corredor de expansão.
 const POSICAO_COMPUTADOR = Vector3(-5.2, 0.0, 6.6)
+# Suporte de cestinhas encostado à vitrine à direita da porta, voltado para dentro da loja.
+const POSICAO_SUPORTE_CESTINHAS = Vector3(8.55, 0.0, 9.55)
 # Novo corredor de prateleiras ao longo da parede esquerda (voltadas para o centro da loja).
 const POSICOES_EXPANSAO_PRATELEIRAS = [
 	Vector3(-8.8, 0.0, 4.4),
@@ -105,6 +108,7 @@ func _ready() -> void:
 	_criar_porta_automatica()
 	_criar_teto_e_luminarias()
 	_criar_vitrine_fachada()
+	_criar_suporte_cestinhas()
 	_jogador = _criar_jogador()
 	_criar_prateleiras()
 	_criar_geladeiras()
@@ -464,6 +468,14 @@ func _criar_porta_automatica() -> void:
 	porta.largura_vao = X_PORTA_MAX - X_PORTA_MIN
 	porta.altura_vao = ALTURA_PORTA
 	add_child(porta)
+
+
+func _criar_suporte_cestinhas() -> void:
+	var suporte: SuporteCestinhasScript = SuporteCestinhasScript.new()
+	suporte.name = "SuporteCestinhas"
+	suporte.position = POSICAO_SUPORTE_CESTINHAS
+	suporte.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	add_child(suporte)
 
 
 func _criar_parede(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color, material_proprio: StandardMaterial3D = null) -> void:
