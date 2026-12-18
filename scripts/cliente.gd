@@ -14,6 +14,8 @@ const ALTURA_CORPO = 1.7
 # Corredor de entrada/saída pelo vão da porta, longe da Zona de Descarga e da rua.
 const PORTA_EXTERNA: Vector3 = Vector3(5.4, 0.0, 11.8)
 const PORTA_INTERNA: Vector3 = Vector3(5.4, 0.0, 9.0)
+# Centro da calçada, onde o cliente caminha até a porta e depois até a ponta.
+const CALCADA_Z_CENTRO: float = 12.55
 const CORES = [
 	Color(0.85, 0.35, 0.30),
 	Color(0.30, 0.55, 0.85),
@@ -22,7 +24,7 @@ const CORES = [
 	Color(0.65, 0.40, 0.80),
 ]
 
-@export var ponto_saida: Vector3 = Vector3(6.6, 0.0, 8.8)
+@export var ponto_saida: Vector3 = Vector3(14.0, 0.0, CALCADA_Z_CENTRO)
 
 var estado: int = Estado.INDO_PRATELEIRA
 var itens: Array = []
@@ -48,10 +50,20 @@ func _ready() -> void:
 	_itens_desejados = randi_range(1, 3)
 	_montar_corpo()
 	_montar_colisao()
-	_caminho_entrada.append(PORTA_EXTERNA)
-	_caminho_entrada.append(PORTA_INTERNA)
+	_montar_caminho_entrada()
 	if not _escolher_prateleira():
 		_entrar_em_espera_sem_estoque()
+
+
+func _montar_caminho_entrada() -> void:
+	_caminho_entrada.clear()
+	# Anda pela calçada até alinhar com a porta, atravessa o vão automático
+	# e só então segue para as prateleiras.
+	var alinhamento: Vector3 = Vector3(PORTA_EXTERNA.x, 0.0, global_position.z)
+	if absf(global_position.x - alinhamento.x) > TOLERANCIA_CORREDOR:
+		_caminho_entrada.append(alinhamento)
+	_caminho_entrada.append(PORTA_EXTERNA)
+	_caminho_entrada.append(PORTA_INTERNA)
 
 
 func _physics_process(delta: float) -> void:
@@ -221,8 +233,10 @@ func iniciar_saida() -> void:
 	_prateleira_alvo = null
 	itens.clear()
 	_caminho_saida.clear()
+	# Se ainda está dentro da loja, passa pelo vão da porta; se já está na
+	# calçada, segue direto para a extremidade lateral.
 	if global_position.z < 10.1:
-		_caminho_saida.append(Vector3(5.4, 0.0, 9.2))
+		_caminho_saida.append(PORTA_INTERNA)
 		_caminho_saida.append(PORTA_EXTERNA)
 	estado = Estado.SAINDO
 

@@ -11,6 +11,7 @@ const CaixaRegistradoraScript = preload("res://scripts/caixa_registradora.gd")
 const ClienteScript = preload("res://scripts/cliente.gd")
 const ComputadorScript = preload("res://scripts/computador.gd")
 const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
+const PortaAutomaticaScript = preload("res://scripts/porta_automatica.gd")
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
@@ -41,8 +42,6 @@ const POSICOES_GELADEIRAS = [
 ]
 # Área de entrega externa: calçada, zona de descarga e rua do caminhão.
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
-const PONTO_ENTRADA = Vector3(4.2, 0.0, 12.8)
-const PONTO_SAIDA = Vector3(9.5, 0.0, 12.8)
 const INTERVALO_CLIENTE = 8.0
 const MAX_CLIENTES = 6
 
@@ -60,14 +59,32 @@ const COR_ASFALTO: Color = Color(0.14, 0.15, 0.17)
 const COR_FAIXA_AMARELA: Color = Color(0.95, 0.78, 0.16)
 const COR_PISO_ZONA: Color = Color(0.93, 0.80, 0.24)
 
+# Extremidades da calçada usadas como spawn/saída dos clientes. Ficam no
+# centro da calçada, longe da Zona de Descarga.
+const CALCADA_Z_CENTRO: float = (CALCADA_Z_INICIO + CALCADA_Z_FIM) * 0.5
+const EXTREMIDADE_CALCADA_ESQ: float = -14.0
+const EXTREMIDADE_CALCADA_DIR: float = 14.0
+
 # Estrutura física simples da loja (sem sombras dinâmicas).
 const ALTURA_PAREDE: float = 4.0
 const ESPESSURA_PAREDE: float = 0.4
 const X_PORTA_MIN: float = 3.4
 const X_PORTA_MAX: float = 7.4
 const ALTURA_PORTA: float = 2.8
+# Fachada frontal: mureta baixa sob o vidro e verga acima dele.
+const X_FACHADA_ESQ: float = -10.2
+const X_FACHADA_DIR: float = 10.2
+const ALTURA_MURETA: float = 0.8
+const ALTURA_VITRINE: float = 2.4
+# Cada vão de vitrine é um Vector2(centro_x, largura).
+const VAOS_VITRINE = [
+	Vector2(-6.2, 4.2),
+	Vector2(-0.8, 4.2),
+	Vector2(8.8, 1.8),
+]
 const COR_PAREDE: Color = Color(0.84, 0.82, 0.77)
 const COR_FACHADA: Color = Color(0.16, 0.35, 0.55)
+const COR_MOLDURA_VITRINE: Color = Color(0.10, 0.24, 0.40)
 const COR_PLACA_FUNDO: Color = Color(0.08, 0.17, 0.30)
 
 var _label_prompt: Label
@@ -85,6 +102,7 @@ func _ready() -> void:
 	_criar_chao()
 	_criar_area_externa()
 	_criar_paredes()
+	_criar_porta_automatica()
 	_criar_teto_e_luminarias()
 	_criar_vitrine_fachada()
 	_jogador = _criar_jogador()
@@ -260,25 +278,16 @@ func _criar_paredes() -> void:
 	var centro_y: float = ALTURA_PAREDE * 0.5
 	var material_parede: StandardMaterial3D = TexturasProcedurais.material_parede_loja()
 
-	# Paredes externas (fundo, laterais e frente com vão para a porta).
+	# Paredes externas (fundo e laterais). A frente é montada em
+	# _criar_fachada_frontal() com vãos reais de vitrine e porta.
 	_criar_parede("ParedeFundo", Vector3(20.4, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(0.0, centro_y, -10.0), COR_PAREDE, material_parede)
 	_criar_parede("ParedeEsquerda", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(-10.0, centro_y, 0.0), COR_PAREDE, material_parede)
 	_criar_parede("ParedeDireita", Vector3(ESPESSURA_PAREDE, ALTURA_PAREDE, 20.0), Vector3(10.0, centro_y, 0.0), COR_PAREDE, material_parede)
 
-	var largura_esquerda: float = X_PORTA_MIN - (-10.2)
-	var centro_esquerda: float = (-10.2 + X_PORTA_MIN) * 0.5
-	_criar_parede("ParedeFrenteEsquerda", Vector3(largura_esquerda, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_esquerda, centro_y, 10.0), COR_PAREDE, material_parede)
+	_criar_fachada_frontal(material_parede)
 
-	var largura_direita: float = 10.2 - X_PORTA_MAX
-	var centro_direita: float = (X_PORTA_MAX + 10.2) * 0.5
-	_criar_parede("ParedeFrenteDireita", Vector3(largura_direita, ALTURA_PAREDE, ESPESSURA_PAREDE), Vector3(centro_direita, centro_y, 10.0), COR_PAREDE, material_parede)
-
-	# Verga acima da porta (fecha o vão até o teto). Usa cor lisa para não
-	# repetir o rodapé da textura das paredes acima da entrada.
 	var largura_porta: float = X_PORTA_MAX - X_PORTA_MIN
 	var centro_porta: float = (X_PORTA_MIN + X_PORTA_MAX) * 0.5
-	var altura_verga: float = ALTURA_PAREDE - ALTURA_PORTA
-	_criar_parede("VergaPorta", Vector3(largura_porta, altura_verga, ESPESSURA_PAREDE), Vector3(centro_porta, ALTURA_PORTA + altura_verga * 0.5, 10.0), COR_PAREDE)
 
 	# A calçada externa e a rua são criadas em _criar_area_externa().
 
@@ -286,8 +295,6 @@ func _criar_paredes() -> void:
 	_criar_decor("MolduraPortaEsquerda", Vector3(0.24, ALTURA_PORTA, ESPESSURA_PAREDE + 0.14), Vector3(X_PORTA_MIN - 0.12, ALTURA_PORTA * 0.5, 10.0), COR_FACHADA)
 	_criar_decor("MolduraPortaDireita", Vector3(0.24, ALTURA_PORTA, ESPESSURA_PAREDE + 0.14), Vector3(X_PORTA_MAX + 0.12, ALTURA_PORTA * 0.5, 10.0), COR_FACHADA)
 	_criar_decor("MolduraPortaTopo", Vector3(largura_porta + 0.48, 0.22, ESPESSURA_PAREDE + 0.14), Vector3(centro_porta, ALTURA_PORTA + 0.11, 10.0), COR_FACHADA)
-	_criar_decor("FaixaFachadaEsquerda", Vector3(largura_esquerda, 0.35, 0.06), Vector3(centro_esquerda, 2.0, 10.23), COR_FACHADA)
-	_criar_decor("FaixaFachadaDireita", Vector3(largura_direita, 0.35, 0.06), Vector3(centro_direita, 2.0, 10.23), COR_FACHADA)
 
 	# Placa "MEGASTORE" interna acima da porta (a externa fica na marquise).
 	var y_placa: float = 3.48
@@ -295,6 +302,55 @@ func _criar_paredes() -> void:
 	_criar_label_placa("PlacaMegastoreInterna", Vector3(centro_porta, y_placa, 9.69), 180.0)
 
 	_criar_marquise_fachada(centro_porta)
+
+
+func _criar_fachada_frontal(material_parede: StandardMaterial3D) -> void:
+	# Junta os vãos das vitrines e o vão da porta, ordenados da esquerda para
+	# a direita, e preenche com pilares apenas os trechos que sobram.
+	var aberturas: Array[Vector2] = []
+	for vao in VAOS_VITRINE:
+		var dados: Vector2 = vao as Vector2
+		aberturas.append(Vector2(dados.x - dados.y * 0.5, dados.x + dados.y * 0.5))
+	aberturas.append(Vector2(X_PORTA_MIN, X_PORTA_MAX))
+	aberturas.sort_custom(_comparar_aberturas)
+
+	var inicio: float = X_FACHADA_ESQ
+	var indice_pilar: int = 0
+	for abertura in aberturas:
+		if abertura.x - inicio > 0.01:
+			indice_pilar += 1
+			_criar_pilar_fachada(indice_pilar, inicio, abertura.x, material_parede)
+		inicio = abertura.y
+	if X_FACHADA_DIR - inicio > 0.01:
+		indice_pilar += 1
+		_criar_pilar_fachada(indice_pilar, inicio, X_FACHADA_DIR, material_parede)
+
+	# Verga acima da porta, fechando o vão até o teto.
+	var centro_porta: float = (X_PORTA_MIN + X_PORTA_MAX) * 0.5
+	var altura_verga: float = ALTURA_PAREDE - ALTURA_PORTA
+	_criar_parede(
+		"VergaPorta",
+		Vector3(X_PORTA_MAX - X_PORTA_MIN, altura_verga, ESPESSURA_PAREDE),
+		Vector3(centro_porta, ALTURA_PORTA + altura_verga * 0.5, 10.0),
+		COR_PAREDE,
+		TexturasProcedurais.material_parede_lisa()
+	)
+
+
+func _comparar_aberturas(a: Vector2, b: Vector2) -> bool:
+	return a.x < b.x
+
+
+func _criar_pilar_fachada(indice: int, x_min: float, x_max: float, material_parede: StandardMaterial3D) -> void:
+	var largura: float = x_max - x_min
+	var centro: float = (x_min + x_max) * 0.5
+	_criar_parede(
+		"PilarFachada%d" % indice,
+		Vector3(largura, ALTURA_PAREDE, ESPESSURA_PAREDE),
+		Vector3(centro, ALTURA_PAREDE * 0.5, 10.0),
+		COR_PAREDE,
+		material_parede
+	)
 
 
 func _criar_marquise_fachada(centro_porta: float) -> void:
@@ -350,33 +406,64 @@ func _criar_teto_e_luminarias() -> void:
 
 
 func _criar_vitrine_fachada() -> void:
-	var z_face: float = 10.0 + ESPESSURA_PAREDE * 0.5
+	# Cada vão tem mureta embaixo, verga em cima e vidro no plano da fachada,
+	# sem parede sólida atrás: o interior e a rua ficam visíveis dos dois lados.
 	var material_vidro: StandardMaterial3D = TexturasProcedurais.material_vidro_vitrine()
-	_criar_vitrine_individual("VitrineEsquerda1", -6.2, 4.2, 2.4, z_face, material_vidro)
-	_criar_vitrine_individual("VitrineEsquerda2", -0.8, 4.2, 2.4, z_face, material_vidro)
-	_criar_vitrine_individual("VitrineDireita", 8.8, 1.8, 2.4, z_face, material_vidro)
+	var material_mureta: StandardMaterial3D = TexturasProcedurais.material_parede_loja()
+	var material_verga: StandardMaterial3D = TexturasProcedurais.material_parede_lisa()
+	var indice: int = 0
+	for vao in VAOS_VITRINE:
+		var dados: Vector2 = vao as Vector2
+		indice += 1
+		_criar_vao_vitrine(indice, dados.x, dados.y, material_vidro, material_mureta, material_verga)
 
 
-func _criar_vitrine_individual(nome: String, centro_x: float, largura: float, altura: float, z_face: float, material_vidro: StandardMaterial3D) -> void:
-	var centro_y: float = 1.70
-	var z_vidro: float = z_face + 0.03
-	var vidro: MeshInstance3D = MeshInstance3D.new()
-	vidro.name = nome + "Vidro"
-	var mesh_vidro: BoxMesh = BoxMesh.new()
-	mesh_vidro.size = Vector3(largura, altura, 0.04)
-	vidro.mesh = mesh_vidro
-	vidro.position = Vector3(centro_x, centro_y, z_vidro)
-	vidro.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	vidro.material_override = material_vidro
-	add_child(vidro)
+func _criar_vao_vitrine(indice: int, centro_x: float, largura: float, material_vidro: StandardMaterial3D, material_mureta: StandardMaterial3D, material_verga: StandardMaterial3D) -> void:
+	var prefixo: String = "Vitrine%d" % indice
+	var altura_verga: float = ALTURA_PAREDE - ALTURA_MURETA - ALTURA_VITRINE
+	var y_vidro: float = ALTURA_MURETA + ALTURA_VITRINE * 0.5
 
-	var cor_moldura: Color = Color(0.10, 0.24, 0.40)
-	var z_moldura: float = z_vidro + 0.03
-	_criar_decor(nome + "MolduraTopo", Vector3(largura + 0.18, 0.10, 0.10), Vector3(centro_x, centro_y + altura * 0.5 + 0.05, z_moldura), cor_moldura)
-	_criar_decor(nome + "MolduraBase", Vector3(largura + 0.18, 0.12, 0.14), Vector3(centro_x, centro_y - altura * 0.5 - 0.06, z_moldura), cor_moldura)
-	_criar_decor(nome + "MolduraEsq", Vector3(0.10, altura, 0.10), Vector3(centro_x - largura * 0.5 - 0.05, centro_y, z_moldura), cor_moldura)
-	_criar_decor(nome + "MolduraDir", Vector3(0.10, altura, 0.10), Vector3(centro_x + largura * 0.5 + 0.05, centro_y, z_moldura), cor_moldura)
-	_criar_decor(nome + "Montante", Vector3(0.06, altura, 0.08), Vector3(centro_x, centro_y, z_moldura), cor_moldura)
+	# Mureta inferior (~0,8 m) e verga superior: parede real com colisão.
+	_criar_parede(
+		prefixo + "Mureta",
+		Vector3(largura, ALTURA_MURETA, ESPESSURA_PAREDE),
+		Vector3(centro_x, ALTURA_MURETA * 0.5, 10.0),
+		COR_PAREDE,
+		material_mureta
+	)
+	_criar_parede(
+		prefixo + "Verga",
+		Vector3(largura, altura_verga, ESPESSURA_PAREDE),
+		Vector3(centro_x, ALTURA_MURETA + ALTURA_VITRINE + altura_verga * 0.5, 10.0),
+		COR_PAREDE,
+		material_verga
+	)
+
+	# Painel de vidro fino semitransparente no vão, com colisão.
+	_criar_parede(
+		prefixo + "Vidro",
+		Vector3(largura, ALTURA_VITRINE, 0.10),
+		Vector3(centro_x, y_vidro, 10.0),
+		Color.WHITE,
+		material_vidro
+	)
+
+	# Molduras (apenas visuais) do lado externo do vidro.
+	var z_moldura: float = 10.0 + ESPESSURA_PAREDE * 0.5 + 0.05
+	_criar_decor(prefixo + "MolduraTopo", Vector3(largura + 0.18, 0.10, 0.10), Vector3(centro_x, ALTURA_MURETA + ALTURA_VITRINE + 0.05, z_moldura), COR_MOLDURA_VITRINE)
+	_criar_decor(prefixo + "MolduraBase", Vector3(largura + 0.18, 0.12, 0.14), Vector3(centro_x, ALTURA_MURETA - 0.06, z_moldura), COR_MOLDURA_VITRINE)
+	_criar_decor(prefixo + "MolduraEsq", Vector3(0.10, ALTURA_VITRINE, 0.10), Vector3(centro_x - largura * 0.5 - 0.05, y_vidro, z_moldura), COR_MOLDURA_VITRINE)
+	_criar_decor(prefixo + "MolduraDir", Vector3(0.10, ALTURA_VITRINE, 0.10), Vector3(centro_x + largura * 0.5 + 0.05, y_vidro, z_moldura), COR_MOLDURA_VITRINE)
+	_criar_decor(prefixo + "Montante", Vector3(0.06, ALTURA_VITRINE, 0.08), Vector3(centro_x, y_vidro, z_moldura), COR_MOLDURA_VITRINE)
+
+
+func _criar_porta_automatica() -> void:
+	var porta: PortaAutomaticaScript = PortaAutomaticaScript.new()
+	porta.name = "PortaAutomatica"
+	porta.position = Vector3((X_PORTA_MIN + X_PORTA_MAX) * 0.5, 0.0, 10.0)
+	porta.largura_vao = X_PORTA_MAX - X_PORTA_MIN
+	porta.altura_vao = ALTURA_PORTA
+	add_child(porta)
 
 
 func _criar_parede(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color, material_proprio: StandardMaterial3D = null) -> void:
@@ -579,10 +666,15 @@ func _spawnar_cliente() -> void:
 	if get_tree().get_nodes_in_group("clientes").size() >= MAX_CLIENTES:
 		return
 
-	var cliente = ClienteScript.new()
+	# Nasce em uma das pontas da calçada e sai pela ponta oposta, como um
+	# pedestre que passa pela loja.
+	var nasce_esquerda: bool = randf() < 0.5
+	var x_entrada: float = EXTREMIDADE_CALCADA_ESQ if nasce_esquerda else EXTREMIDADE_CALCADA_DIR
+	var x_saida: float = EXTREMIDADE_CALCADA_DIR if nasce_esquerda else EXTREMIDADE_CALCADA_ESQ
+	var cliente: ClienteScript = ClienteScript.new()
 	cliente.name = "Cliente"
-	cliente.position = PONTO_ENTRADA
-	cliente.ponto_saida = PONTO_SAIDA
+	cliente.position = Vector3(x_entrada, 0.0, CALCADA_Z_CENTRO)
+	cliente.ponto_saida = Vector3(x_saida, 0.0, CALCADA_Z_CENTRO)
 	add_child(cliente)
 
 

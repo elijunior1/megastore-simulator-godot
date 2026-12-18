@@ -25,7 +25,7 @@ const COR_TOPO_RODAPE: Color = Color(0.19, 0.27, 0.37)
 
 const COR_LUMINARIA: Color = Color(1.0, 0.99, 0.95)
 const COR_EMISSAO_LED: Color = Color(1.0, 0.98, 0.92)
-const COR_VIDRO_VITRINE: Color = Color(0.58, 0.80, 0.95, 0.34)
+const COR_VIDRO_VITRINE: Color = Color(0.60, 0.82, 0.96, 0.25)
 
 static var _cache_materiais: Dictionary = {}
 
@@ -88,6 +88,20 @@ static func material_parede_loja() -> StandardMaterial3D:
 	var imagem: Image = _gerar_imagem_parede_loja()
 	var material: StandardMaterial3D = _criar_material_textura(imagem, Vector3(12.0, 2.0, 1.0), 0.92)
 	_cache_materiais["parede_loja"] = material
+	return material
+
+
+## Parede lisa em tom creme (sem rodapé), para vergas e trechos acima das janelas.
+static func material_parede_lisa() -> StandardMaterial3D:
+	if _cache_materiais.has("parede_lisa"):
+		return _cache_materiais["parede_lisa"] as StandardMaterial3D
+
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.albedo_color = COR_PAREDE_BASE
+	material.roughness = 0.92
+	material.metallic = 0.0
+	material.metallic_specular = 0.15
+	_cache_materiais["parede_lisa"] = material
 	return material
 
 
