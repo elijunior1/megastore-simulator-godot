@@ -726,12 +726,11 @@ func _alterar_preco(nome: String, delta: float) -> void:
 		return
 
 	_precos[nome] = novo_preco
-	for prateleira in get_tree().get_nodes_in_group("prateleira"):
-		if str(prateleira.produto_aceito) == nome and prateleira.has_method("definir_preco"):
-			prateleira.definir_preco(novo_preco)
-	for geladeira in get_tree().get_nodes_in_group("geladeira"):
-		if str(geladeira.produto_aceito) == nome and geladeira.has_method("definir_preco"):
-			geladeira.definir_preco(novo_preco)
+	# Percorre estantes e geladeiras e atualiza todos os níveis com esse produto.
+	for grupo in ["prateleira", "geladeira"]:
+		for movel in get_tree().get_nodes_in_group(str(grupo)):
+			if movel.has_method("definir_preco"):
+				movel.definir_preco(novo_preco, nome)
 
 	_atualizar_precos_ui()
 	_definir_status("Preço de %s ajustado para R$ %.2f." % [nome, novo_preco])

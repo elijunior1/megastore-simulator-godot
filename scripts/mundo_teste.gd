@@ -653,11 +653,7 @@ func _restaurar_estoque_grupo(grupo: String, estoques: Array) -> void:
 		var movel = moveis[i]
 		var dados_estoque: Dictionary = estoques[i] as Dictionary
 		if movel.has_method("restaurar_estado"):
-			movel.restaurar_estado(
-				str(dados_estoque.get("produto", "")),
-				int(dados_estoque.get("quantidade", 0)),
-				float(dados_estoque.get("preco", 0.0))
-			)
+			movel.restaurar_estado(dados_estoque)
 
 
 func _criar_timer_clientes() -> void:

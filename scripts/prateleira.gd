@@ -1,33 +1,36 @@
 extends StaticBody3D
-## Móvel de estoque: prateleira (produtos secos) ou geladeira (produtos frios).
-## Exibe cubos coloridos conforme a quantidade atual aumenta.
+## Móvel de estoque completo: estante (produtos secos) ou geladeira (produtos frios).
+## Cada móvel tem 5 níveis horizontais independentes, com até 10 unidades por nível
+## (2 fileiras de 5), colisão própria para mira e plaquinha de preço frontal por nível.
 
 @export var tipo_movel: String = "prateleira"
-@export var capacidade_maxima: int = 24
-@export var produto_aceito: String = ""
-@export var quantidade_atual: int = 0
-@export var preco_venda: float = 15.0
+@export var num_niveis: int = 5
+@export var capacidade_por_nivel: int = 10
 
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
 const TAMANHO_ESTRUTURA = Vector3(1.5, 1.8, 0.5)
 const TAMANHO_GELADEIRA = Vector3(1.4, 2.1, 0.65)
-const CAPACIDADE_PADRAO: int = 24
-const TOTAL_NIVEIS = 3
-const ALTURA_NIVEIS = [0.55, 1.05, 1.55]
-const LINHAS_PRATELEIRA: Array[float] = [0.10, -0.05]
+const ALTURA_BANDEJA_PRATELEIRA: Array[float] = [0.04, 0.37, 0.70, 1.03, 1.36]
+const ALTURA_BANDEJA_GELADEIRA: Array[float] = [0.32, 0.65, 0.98, 1.31, 1.64]
+const ESPESSURA_BANDEJA_PRATELEIRA: float = 0.05
+const ESPESSURA_BANDEJA_GELADEIRA: float = 0.04
+const LARGURA_BANDEJA_PRATELEIRA: float = 1.42
+const PROFUNDIDADE_BANDEJA_PRATELEIRA: float = 0.42
+const LARGURA_BANDEJA_GELADEIRA: float = 1.16
+const PROFUNDIDADE_BANDEJA_GELADEIRA: float = 0.52
+const Z_CENTRO_BANDEJA_GELADEIRA: float = 0.07
+const COLUNAS_POR_NIVEL: int = 5
+const FILEIRAS_POR_NIVEL: int = 2
+const LINHAS_PRATELEIRA: Array[float] = [0.10, -0.06]
 const LINHAS_GELADEIRA: Array[float] = [0.21, 0.09]
 const LARGURA_UTIL_PRATELEIRA: float = 1.30
 const LARGURA_UTIL_GELADEIRA: float = 0.98
-const COLUNAS_POR_PRODUTO = {
-	"Arroz 5kg": 4,
-	"Feijão 1kg": 6,
-	"Café 500g": 6,
-	"Óleo 900ml": 6,
-	"Leite 1L": 6,
-	"Refrigerante 2L": 4,
-}
-const COLUNAS_PADRAO: int = 4
+const ESCALA_PRODUTO_GELADEIRA: float = 0.80
+const COR_ETIQUETA_FUNDO: Color = Color(0.96, 0.95, 0.91)
+const COR_ETIQUETA_LARANJA: Color = Color(0.95, 0.52, 0.12)
+const COR_ETIQUETA_TEXTO: Color = Color(0.08, 0.08, 0.10)
+const COR_ETIQUETA_TEXTO_VAZIO: Color = Color(0.48, 0.48, 0.50)
 
 # Dimensões reais (largura x altura x profundidade, em metros).
 const TAMANHO_ARROZ = Vector3(0.24, 0.32, 0.11)
@@ -79,7 +82,24 @@ const CATEGORIA_PADRAO = "secos"
 
 static var _cache_materiais: Dictionary = {}
 
+## Nó de mira de um nível horizontal: guarda o móvel pai e o índice do nível.
+class NivelPrateleira extends StaticBody3D:
+	var movel_pai: StaticBody3D = null
+	var indice_nivel: int = 0
+
+	func obter_movel_pai() -> StaticBody3D:
+		return movel_pai
+
+	func obter_indice_nivel() -> int:
+		return indice_nivel
+
+## Estrutura de dados independente de cada nível/prateleira horizontal.
+var niveis: Array[Dictionary] = []
+
 var _container_produtos: Node3D
+var _containers_nivel: Array[Node3D] = []
+var _labels_etiqueta_nome: Array[Label3D] = []
+var _labels_etiqueta_preco: Array[Label3D] = []
 var _label_produto: Label3D
 
 
@@ -90,11 +110,45 @@ func _ready() -> void:
 	else:
 		add_to_group("prateleira")
 		add_to_group("movel_estoque")
+	_garantir_dados_niveis()
 	_garantir_estrutura()
 	_garantir_colisao()
+	_garantir_colisoes_niveis()
+	_garantir_etiquetas_niveis()
 	_garantir_container()
 	_garantir_label()
 	_atualizar_produtos()
+
+
+func _garantir_dados_niveis() -> void:
+	if num_niveis < 1:
+		num_niveis = 1
+	if capacidade_por_nivel < 1:
+		capacidade_por_nivel = 10
+	if niveis.size() == num_niveis:
+		return
+	var antigos: Array[Dictionary] = niveis.duplicate(true)
+	niveis.clear()
+	for i in range(num_niveis):
+		var novo: Dictionary = _criar_nivel_vazio(i)
+		if i < antigos.size():
+			var origem: Dictionary = antigos[i]
+			var produto: String = str(origem.get("produto_aceito", ""))
+			var quantidade: int = clampi(int(origem.get("quantidade_atual", 0)), 0, capacidade_por_nivel)
+			if not produto.is_empty() and quantidade > 0:
+				novo["produto_aceito"] = produto
+				novo["quantidade_atual"] = quantidade
+				novo["preco_venda"] = float(origem.get("preco_venda", 0.0))
+		niveis.append(novo)
+
+
+func _criar_nivel_vazio(indice: int) -> Dictionary:
+	return {
+		"indice": indice,
+		"produto_aceito": "",
+		"quantidade_atual": 0,
+		"preco_venda": 0.0,
+	}
 
 
 func _garantir_estrutura() -> void:
@@ -122,9 +176,16 @@ func _garantir_estrutura() -> void:
 	_criar_bloco("TravessaFrontalSuperior", Vector3(1.44, 0.06, 0.06), Vector3(0.0, 1.72, 0.20), COR_ESTRUTURA_METAL, 0.45, estrutura)
 	_criar_bloco("FundoPrateleira", Vector3(1.42, 1.64, 0.04), Vector3(0.0, 0.9, -0.20), COR_FUNDO_PRATELEIRA, 0.85, estrutura)
 
-	var alturas_bandejas: Array[float] = [0.05, 0.42, 0.92, 1.42, 1.76]
-	for i in range(alturas_bandejas.size()):
-		_criar_bloco("Bandeja%d" % (i + 1), Vector3(1.42, 0.05, 0.42), Vector3(0.0, alturas_bandejas[i], 0.0), COR_BANDEJA_PRATELEIRA, 0.80, estrutura)
+	for i in range(niveis.size()):
+		var y_bandeja: float = _obter_altura_bandeja(i)
+		_criar_bloco(
+			"Bandeja%d" % (i + 1),
+			Vector3(LARGURA_BANDEJA_PRATELEIRA, ESPESSURA_BANDEJA_PRATELEIRA, PROFUNDIDADE_BANDEJA_PRATELEIRA),
+			Vector3(0.0, y_bandeja, 0.0),
+			COR_BANDEJA_PRATELEIRA,
+			0.80,
+			estrutura
+		)
 
 
 func _garantir_estrutura_geladeira() -> void:
@@ -141,14 +202,44 @@ func _garantir_estrutura_geladeira() -> void:
 	var porta: MeshInstance3D = get_node_or_null("PortaGeladeira") as MeshInstance3D
 	if porta != null:
 		porta.rotation_degrees = Vector3(0.0, -58.0, 0.0)
-	for i in range(3):
-		var y_prateleira: float = float(ALTURA_NIVEIS[i]) - 0.12
+	for i in range(niveis.size()):
+		var y_prateleira: float = _obter_altura_bandeja(i)
 		_criar_bloco_geladeira(
 			"PrateleiraGeladeira%d" % (i + 1),
-			Vector3(1.16, 0.04, 0.52),
-			Vector3(0.0, y_prateleira, 0.07),
+			Vector3(
+				LARGURA_BANDEJA_GELADEIRA,
+				ESPESSURA_BANDEJA_GELADEIRA,
+				PROFUNDIDADE_BANDEJA_GELADEIRA
+			),
+			Vector3(0.0, y_prateleira, Z_CENTRO_BANDEJA_GELADEIRA),
 			COR_GELADEIRA_PRATELEIRA
 		)
+
+
+func _obter_altura_bandeja(indice: int) -> float:
+	if tipo_movel == "geladeira":
+		if indice >= 0 and indice < ALTURA_BANDEJA_GELADEIRA.size():
+			return ALTURA_BANDEJA_GELADEIRA[indice]
+		return 0.32 + float(indice) * 0.33
+	if indice >= 0 and indice < ALTURA_BANDEJA_PRATELEIRA.size():
+		return ALTURA_BANDEJA_PRATELEIRA[indice]
+	return 0.04 + float(indice) * 0.33
+
+
+func _obter_espessura_bandeja() -> float:
+	if tipo_movel == "geladeira":
+		return ESPESSURA_BANDEJA_GELADEIRA
+	return ESPESSURA_BANDEJA_PRATELEIRA
+
+
+func _obter_altura_base_nivel(indice: int) -> float:
+	return _obter_altura_bandeja(indice) + _obter_espessura_bandeja() * 0.5
+
+
+func _obter_borda_frontal_bandeja() -> float:
+	if tipo_movel == "geladeira":
+		return Z_CENTRO_BANDEJA_GELADEIRA + PROFUNDIDADE_BANDEJA_GELADEIRA * 0.5
+	return PROFUNDIDADE_BANDEJA_PRATELEIRA * 0.5
 
 
 func _criar_bloco_geladeira(nome: String, tamanho: Vector3, posicao: Vector3, cor: Color) -> void:
@@ -201,6 +292,84 @@ func _garantir_colisao() -> void:
 		colisao.shape = forma
 
 
+func _garantir_colisoes_niveis() -> void:
+	# Cada nível tem seu próprio corpo estático (camada 4) para o RayCast3D
+	# identificar exatamente qual prateleira horizontal está na mira.
+	var largura: float = TAMANHO_GELADEIRA.x if tipo_movel == "geladeira" else TAMANHO_ESTRUTURA.x
+	var profundidade: float = TAMANHO_GELADEIRA.z if tipo_movel == "geladeira" else TAMANHO_ESTRUTURA.z
+	for i in range(niveis.size()):
+		var nivel_body: NivelPrateleira = NivelPrateleira.new()
+		nivel_body.name = "Nivel%d" % (i + 1)
+		nivel_body.movel_pai = self
+		nivel_body.indice_nivel = i
+		nivel_body.collision_layer = 4
+		nivel_body.collision_mask = 0
+		var forma: BoxShape3D = BoxShape3D.new()
+		forma.size = Vector3(largura + 0.06, 0.26, profundidade + 0.08)
+		var colisao: CollisionShape3D = CollisionShape3D.new()
+		colisao.name = "ColisaoNivel"
+		colisao.shape = forma
+		colisao.position = Vector3(0.0, _obter_altura_base_nivel(i) + 0.10, 0.0)
+		nivel_body.add_child(colisao)
+		add_child(nivel_body)
+		nivel_body.add_to_group("nivel_prateleira")
+
+
+func _garantir_etiquetas_niveis() -> void:
+	var etiquetas: Node3D = get_node_or_null("EtiquetasNiveis") as Node3D
+	if etiquetas == null:
+		etiquetas = Node3D.new()
+		etiquetas.name = "EtiquetasNiveis"
+		add_child(etiquetas)
+	_labels_etiqueta_nome.clear()
+	_labels_etiqueta_preco.clear()
+	for filho in etiquetas.get_children():
+		etiquetas.remove_child(filho)
+		filho.queue_free()
+	for i in range(niveis.size()):
+		_criar_etiqueta_nivel(i, etiquetas)
+
+
+func _criar_etiqueta_nivel(indice: int, pai: Node3D) -> void:
+	var etiqueta: Node3D = Node3D.new()
+	etiqueta.name = "EtiquetaNivel%d" % (indice + 1)
+	var borda_frontal: float = _obter_borda_frontal_bandeja()
+	etiqueta.position = Vector3(0.0, _obter_altura_bandeja(indice), borda_frontal + 0.0095)
+	pai.add_child(etiqueta)
+
+	_criar_bloco("Fundo", Vector3(0.26, 0.055, 0.015), Vector3.ZERO, COR_ETIQUETA_FUNDO, 0.75, etiqueta)
+	_criar_bloco("BlocoPreco", Vector3(0.10, 0.055, 0.004), Vector3(0.08, 0.0, 0.0095), COR_ETIQUETA_LARANJA, 0.65, etiqueta)
+
+	var label_nome: Label3D = Label3D.new()
+	label_nome.name = "TextoNome"
+	label_nome.text = "VAZIO"
+	label_nome.font_size = 14
+	label_nome.pixel_size = 0.00095
+	label_nome.modulate = COR_ETIQUETA_TEXTO_VAZIO
+	label_nome.outline_size = 0
+	label_nome.double_sided = false
+	label_nome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_nome.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label_nome.position = Vector3(-0.05, 0.0, 0.009)
+	etiqueta.add_child(label_nome)
+	_labels_etiqueta_nome.append(label_nome)
+
+	var label_preco: Label3D = Label3D.new()
+	label_preco.name = "TextoPreco"
+	label_preco.text = "R$ --"
+	label_preco.font_size = 14
+	label_preco.pixel_size = 0.00095
+	label_preco.modulate = Color(1.0, 1.0, 1.0)
+	label_preco.outline_size = 3
+	label_preco.outline_modulate = Color(0.35, 0.12, 0.0, 0.9)
+	label_preco.double_sided = false
+	label_preco.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_preco.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label_preco.position = Vector3(0.08, 0.0, 0.014)
+	etiqueta.add_child(label_preco)
+	_labels_etiqueta_preco.append(label_preco)
+
+
 func _garantir_container() -> void:
 	_container_produtos = get_node_or_null("Produtos") as Node3D
 	if _container_produtos == null:
@@ -229,64 +398,80 @@ func _garantir_label() -> void:
 	_label_produto.outline_modulate = Color(0.0, 0.0, 0.0, 0.9)
 
 
-## Tenta adicionar uma unidade do produto informado.
-## Retorna true se a prateleira estava vazia ou se o produto é o mesmo e ainda cabe.
-func adicionar_produto(nome: String) -> bool:
-	if not aceita_produto(nome):
+## Abastece exclusivamente um nível horizontal, validando categoria e espaço.
+func adicionar_produto_no_nivel(indice_nivel: int, nome: String, categoria_caixa: String) -> bool:
+	if not is_instance_valid(self):
 		return false
-
-	if produto_aceito.is_empty():
-		produto_aceito = nome
-		capacidade_maxima = _capacidade_para_produto(nome)
-		# Usa o preço atual do computador (ou o sugerido, se ele ainda não existir).
-		preco_venda = _preco_atual_do_produto(nome)
-
-	quantidade_atual += 1
-	_atualizar_produtos()
+	if not pode_adicionar_no_nivel(indice_nivel, nome, categoria_caixa):
+		return false
+	var nivel: Dictionary = niveis[indice_nivel]
+	var quantidade: int = int(nivel["quantidade_atual"])
+	var produto_atual: String = str(nivel["produto_aceito"])
+	if quantidade <= 0 or produto_atual.is_empty():
+		nivel["produto_aceito"] = nome
+		nivel["preco_venda"] = _preco_atual_do_produto(nome)
+		nivel["quantidade_atual"] = 0
+	nivel["quantidade_atual"] = int(nivel["quantidade_atual"]) + 1
+	_atualizar_produtos_nivel(indice_nivel)
+	_atualizar_label()
 	return true
 
 
-## Atualiza o preço de venda e o texto flutuante (chamado pelo computador).
-func definir_preco(novo_preco: float) -> void:
-	preco_venda = novo_preco
-	_atualizar_label()
-
-
-## Estado atual da prateleira para o salvamento local.
-func obter_estado_salvamento() -> Dictionary:
-	return {
-		"produto": produto_aceito,
-		"quantidade": quantidade_atual,
-		"preco": preco_venda,
-	}
-
-
-## Restaura produto, estoque e preço a partir do save.
-func restaurar_estado(produto: String, quantidade: int, preco: float) -> void:
-	produto_aceito = produto if quantidade > 0 else ""
-	if produto_aceito.is_empty():
-		capacidade_maxima = CAPACIDADE_PADRAO
-	else:
-		capacidade_maxima = _capacidade_para_produto(produto_aceito)
-	quantidade_atual = clampi(quantidade, 0, capacidade_maxima)
-	if quantidade_atual <= 0:
-		produto_aceito = ""
-		capacidade_maxima = CAPACIDADE_PADRAO
-	if preco > 0.0:
-		preco_venda = preco
-	elif not produto_aceito.is_empty():
-		preco_venda = _preco_atual_do_produto(produto_aceito)
-	_atualizar_produtos()
-
-
-func aceita_produto(nome: String) -> bool:
-	if quantidade_atual >= capacidade_maxima:
+func pode_adicionar_no_nivel(indice_nivel: int, nome: String, categoria_caixa: String) -> bool:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
+		return false
+	if nome.strip_edges().is_empty():
+		return false
+	if not _categoria_caixa_compativel(categoria_caixa):
 		return false
 	if not _categoria_compativel(nome):
 		return false
-	if produto_aceito.is_empty():
+	var nivel: Dictionary = niveis[indice_nivel]
+	var quantidade: int = int(nivel["quantidade_atual"])
+	if quantidade >= capacidade_por_nivel:
+		return false
+	var produto_atual: String = str(nivel["produto_aceito"])
+	if quantidade <= 0 or produto_atual.is_empty():
 		return true
-	return produto_aceito == nome
+	return produto_atual == nome
+
+
+## Compatibilidade com chamadas antigas: abastece o primeiro nível compatível.
+func adicionar_produto(nome: String, categoria_caixa: String = "") -> bool:
+	var categoria: String = categoria_caixa
+	if categoria.is_empty():
+		categoria = obter_categoria_produto(nome)
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		if str(nivel["produto_aceito"]) == nome and int(nivel["quantidade_atual"]) < capacidade_por_nivel:
+			return adicionar_produto_no_nivel(i, nome, categoria)
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		if int(nivel["quantidade_atual"]) <= 0 or str(nivel["produto_aceito"]).is_empty():
+			return adicionar_produto_no_nivel(i, nome, categoria)
+	return false
+
+
+## Atualiza o preço de venda dos níveis que contenham o produto informado.
+## Sem nome_produto, atualiza todos os níveis ocupados (compatibilidade).
+func definir_preco(novo_preco: float, nome_produto: String = "") -> void:
+	var alterou: bool = false
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		var produto: String = str(nivel["produto_aceito"])
+		if int(nivel["quantidade_atual"]) <= 0 or produto.is_empty():
+			continue
+		if not nome_produto.is_empty() and produto != nome_produto:
+			continue
+		nivel["preco_venda"] = novo_preco
+		_atualizar_etiqueta_nivel(i)
+		alterou = true
+	if alterou:
+		_atualizar_label()
+
+
+func atualizar_preco_produto(nome_produto: String, novo_preco: float) -> void:
+	definir_preco(novo_preco, nome_produto)
 
 
 ## Categoria do produto: "frios" para os refrigerados, "secos" para os demais.
@@ -301,63 +486,271 @@ func _categoria_compativel(nome: String) -> bool:
 	return categoria == "secos"
 
 
-## Retira uma unidade do produto, se houver estoque.
-## Ao esvaziar, a prateleira volta a aceitar qualquer tipo de produto.
-func retirar_produto() -> Dictionary:
-	if quantidade_atual <= 0:
-		return {"sucesso": false}
+func _categoria_caixa_compativel(categoria_caixa: String) -> bool:
+	var categoria: String = categoria_caixa.strip_edges().to_lower()
+	if categoria.is_empty():
+		return false
+	if tipo_movel == "geladeira":
+		return categoria == "frios"
+	return categoria == "secos"
 
-	var nome := produto_aceito
-	var preco := preco_venda
-	quantidade_atual -= 1
-	if quantidade_atual <= 0:
-		quantidade_atual = 0
-		produto_aceito = ""
-		capacidade_maxima = CAPACIDADE_PADRAO
+
+## Retira uma unidade de um nível aleatório que tenha estoque (usado pelos clientes).
+func retirar_produto_aleatorio() -> Dictionary:
+	var indices_disponiveis: Array[int] = []
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		if int(nivel["quantidade_atual"]) > 0 and not str(nivel["produto_aceito"]).is_empty():
+			indices_disponiveis.append(i)
+	if indices_disponiveis.is_empty():
+		return {"sucesso": false}
+	var escolhido: int = indices_disponiveis[randi() % indices_disponiveis.size()]
+	var nivel_escolhido: Dictionary = niveis[escolhido]
+	var nome: String = str(nivel_escolhido["produto_aceito"])
+	var preco: float = float(nivel_escolhido["preco_venda"])
+	var nova_quantidade: int = int(nivel_escolhido["quantidade_atual"]) - 1
+	if nova_quantidade <= 0:
+		nova_quantidade = 0
+		nivel_escolhido["produto_aceito"] = ""
+		nivel_escolhido["preco_venda"] = 0.0
+	nivel_escolhido["quantidade_atual"] = nova_quantidade
+	_atualizar_produtos_nivel(escolhido)
+	_atualizar_label()
+	return {"sucesso": true, "nome": nome, "preco": preco, "indice_nivel": escolhido}
+
+
+## Compatibilidade: retira de qualquer nível com estoque.
+func retirar_produto() -> Dictionary:
+	return retirar_produto_aleatorio()
+
+
+func tem_estoque() -> bool:
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		if int(nivel["quantidade_atual"]) > 0 and not str(nivel["produto_aceito"]).is_empty():
+			return true
+	return false
+
+
+func obter_quantidade_total() -> int:
+	var total: int = 0
+	for i in range(niveis.size()):
+		total += int(niveis[i]["quantidade_atual"])
+	return total
+
+
+func obter_indice_do_produto(nome: String) -> int:
+	for i in range(niveis.size()):
+		if str(niveis[i]["produto_aceito"]) == nome:
+			return i
+	return -1
+
+
+func obter_produto_no_nivel(indice_nivel: int) -> String:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
+		return ""
+	return str(niveis[indice_nivel]["produto_aceito"])
+
+
+func obter_quantidade_no_nivel(indice_nivel: int) -> int:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
+		return 0
+	return int(niveis[indice_nivel]["quantidade_atual"])
+
+
+func obter_preco_no_nivel(indice_nivel: int) -> float:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
+		return 0.0
+	return float(niveis[indice_nivel]["preco_venda"])
+
+
+func obter_capacidade_por_nivel() -> int:
+	return capacidade_por_nivel
+
+
+func obter_dados_nivel(indice_nivel: int) -> Dictionary:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
+		return {}
+	return (niveis[indice_nivel] as Dictionary).duplicate(true)
+
+
+## Compatibilidade com a lógica antiga de aceitar produto por móvel inteiro.
+func aceita_produto(nome: String) -> bool:
+	if not _categoria_compativel(nome):
+		return false
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		var quantidade: int = int(nivel["quantidade_atual"])
+		var produto_atual: String = str(nivel["produto_aceito"])
+		if quantidade >= capacidade_por_nivel:
+			continue
+		if quantidade <= 0 or produto_atual.is_empty() or produto_atual == nome:
+			return true
+	return false
+
+
+## Exporta todos os níveis para o salvamento local (user://savegame.json).
+func exportar_estado() -> Dictionary:
+	var lista: Array[Dictionary] = []
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		lista.append({
+			"indice": i,
+			"produto_aceito": str(nivel["produto_aceito"]),
+			"quantidade_atual": int(nivel["quantidade_atual"]),
+			"preco_venda": float(nivel["preco_venda"]),
+		})
+	return {"niveis": lista}
+
+
+func obter_estado_salvamento() -> Dictionary:
+	return exportar_estado()
+
+
+func _resetar_niveis() -> void:
+	for i in range(niveis.size()):
+		var nivel: Dictionary = niveis[i]
+		nivel["indice"] = i
+		nivel["produto_aceito"] = ""
+		nivel["quantidade_atual"] = 0
+		nivel["preco_venda"] = 0.0
+
+
+## Restaura o estado a partir do save novo (dicionário com "niveis"),
+## do save antigo (dicionário produto/quantidade/preco) ou dos 3 parâmetros antigos.
+func restaurar_estado(produto_ou_dados: Variant = null, quantidade: int = 0, preco: float = 0.0) -> void:
+	_garantir_dados_niveis()
+	_resetar_niveis()
+	if typeof(produto_ou_dados) == TYPE_DICTIONARY:
+		var dados: Dictionary = produto_ou_dados as Dictionary
+		var niveis_brutos: Variant = dados.get("niveis", null)
+		if typeof(niveis_brutos) == TYPE_ARRAY:
+			_restaurar_niveis_salvos(niveis_brutos as Array)
+		else:
+			_restaurar_formato_antigo(
+				str(dados.get("produto", "")),
+				int(dados.get("quantidade", 0)),
+				float(dados.get("preco", 0.0))
+			)
+	elif typeof(produto_ou_dados) == TYPE_STRING:
+		_restaurar_formato_antigo(str(produto_ou_dados), quantidade, preco)
 	_atualizar_produtos()
-	return {"sucesso": true, "nome": nome, "preco": preco}
+
+
+func _restaurar_niveis_salvos(lista: Array) -> void:
+	for pos in range(mini(lista.size(), niveis.size())):
+		if typeof(lista[pos]) != TYPE_DICTIONARY:
+			continue
+		var origem: Dictionary = lista[pos] as Dictionary
+		var indice_salvo: int = int(origem.get("indice", pos))
+		var indice: int = indice_salvo if indice_salvo >= 0 and indice_salvo < niveis.size() else pos
+		var produto: String = str(origem.get("produto_aceito", origem.get("produto", "")))
+		var quantidade_nivel: int = clampi(
+			int(origem.get("quantidade_atual", origem.get("quantidade", 0))),
+			0,
+			capacidade_por_nivel
+		)
+		var preco_salvo: float = float(origem.get("preco_venda", origem.get("preco", 0.0)))
+		if quantidade_nivel <= 0 or produto.is_empty():
+			continue
+		if not _categoria_compativel(produto):
+			continue
+		if preco_salvo <= 0.0:
+			preco_salvo = _preco_atual_do_produto(produto)
+		var nivel: Dictionary = niveis[indice]
+		nivel["indice"] = indice
+		nivel["produto_aceito"] = produto
+		nivel["quantidade_atual"] = quantidade_nivel
+		nivel["preco_venda"] = preco_salvo
+
+
+func _restaurar_formato_antigo(produto: String, quantidade: int, preco: float) -> void:
+	if quantidade <= 0 or produto.is_empty():
+		return
+	if not _categoria_compativel(produto):
+		return
+	var preco_final: float = preco if preco > 0.0 else _preco_atual_do_produto(produto)
+	var restante: int = quantidade
+	for i in range(niveis.size()):
+		if restante <= 0:
+			break
+		var quantidade_nivel: int = mini(restante, capacidade_por_nivel)
+		var nivel: Dictionary = niveis[i]
+		nivel["indice"] = i
+		nivel["produto_aceito"] = produto
+		nivel["quantidade_atual"] = quantidade_nivel
+		nivel["preco_venda"] = preco_final
+		restante -= quantidade_nivel
 
 
 func _atualizar_produtos() -> void:
 	if _container_produtos == null:
 		return
-
-	for filho in _container_produtos.get_children():
-		_container_produtos.remove_child(filho)
-		filho.queue_free()
-
-	var total: int = clampi(quantidade_atual, 0, capacidade_maxima)
-	if total > 0 and not produto_aceito.is_empty():
-		var colunas: Array[float] = _posicoes_colunas(_quantidade_colunas(produto_aceito))
-		var linhas: Array[float] = _linhas_profundidade()
-		var slots_por_nivel: int = colunas.size() * linhas.size()
-		for i in range(total):
-			var nivel: int = floori(float(i) / float(slots_por_nivel))
-			if nivel >= TOTAL_NIVEIS:
-				break
-			var restante: int = i % slots_por_nivel
-			var linha: int = floori(float(restante) / float(colunas.size()))
-			var coluna: int = restante % colunas.size()
-			var base_y: float = float(ALTURA_NIVEIS[nivel]) - 0.10
-			var posicao: Vector3 = Vector3(colunas[coluna], base_y, linhas[linha])
-			_criar_produto_visual(i, produto_aceito, posicao)
-
+	for i in range(niveis.size()):
+		_atualizar_produtos_nivel(i)
 	_atualizar_label()
 
 
-func _quantidade_colunas(nome: String) -> int:
-	var colunas: int = int(COLUNAS_POR_PRODUTO.get(nome, COLUNAS_PADRAO))
-	return maxi(colunas, 1)
+func _obter_container_nivel(indice: int) -> Node3D:
+	while _containers_nivel.size() <= indice:
+		var container: Node3D = Node3D.new()
+		container.name = "ItensNivel%d" % _containers_nivel.size()
+		_container_produtos.add_child(container)
+		_containers_nivel.append(container)
+	return _containers_nivel[indice]
+
+
+func _atualizar_produtos_nivel(indice: int) -> void:
+	if _container_produtos == null or indice < 0 or indice >= niveis.size():
+		return
+	var container: Node3D = _obter_container_nivel(indice)
+	for filho in container.get_children():
+		container.remove_child(filho)
+		filho.queue_free()
+	var nivel: Dictionary = niveis[indice]
+	var nome: String = str(nivel["produto_aceito"])
+	var total: int = clampi(int(nivel["quantidade_atual"]), 0, capacidade_por_nivel)
+	if total > 0 and not nome.is_empty():
+		var colunas: Array[float] = _posicoes_colunas(COLUNAS_POR_NIVEL)
+		var linhas: Array[float] = _linhas_profundidade()
+		var base_y: float = _obter_altura_base_nivel(indice)
+		for i in range(total):
+			var linha: int = floori(float(i) / float(COLUNAS_POR_NIVEL))
+			if linha >= linhas.size():
+				break
+			var coluna: int = i % COLUNAS_POR_NIVEL
+			var posicao: Vector3 = Vector3(colunas[coluna], base_y, linhas[linha])
+			_criar_produto_visual(indice * capacidade_por_nivel + i, nome, posicao, container)
+	_atualizar_etiqueta_nivel(indice)
+
+
+func _atualizar_etiqueta_nivel(indice: int) -> void:
+	if indice < 0 or indice >= niveis.size():
+		return
+	if indice >= _labels_etiqueta_nome.size() or indice >= _labels_etiqueta_preco.size():
+		return
+	var nivel: Dictionary = niveis[indice]
+	var produto: String = str(nivel["produto_aceito"])
+	var quantidade: int = int(nivel["quantidade_atual"])
+	var preco: float = float(nivel["preco_venda"])
+	var label_nome: Label3D = _labels_etiqueta_nome[indice]
+	var label_preco: Label3D = _labels_etiqueta_preco[indice]
+	if quantidade <= 0 or produto.is_empty():
+		label_nome.text = "VAZIO"
+		label_nome.modulate = COR_ETIQUETA_TEXTO_VAZIO
+		label_preco.text = "R$ --"
+		label_preco.modulate = Color(0.95, 0.90, 0.86)
+	else:
+		label_nome.text = "%s\n%d/%d" % [produto, quantidade, capacidade_por_nivel]
+		label_nome.modulate = COR_ETIQUETA_TEXTO
+		label_preco.text = "R$ %.2f" % preco
+		label_preco.modulate = Color(1.0, 1.0, 1.0)
 
 
 func _linhas_profundidade() -> Array[float]:
 	if tipo_movel == "geladeira":
 		return LINHAS_GELADEIRA
 	return LINHAS_PRATELEIRA
-
-
-func _capacidade_para_produto(nome: String) -> int:
-	return _quantidade_colunas(nome) * _linhas_profundidade().size() * TOTAL_NIVEIS
 
 
 func _posicoes_colunas(quantidade: int) -> Array[float]:
@@ -371,12 +764,13 @@ func _posicoes_colunas(quantidade: int) -> Array[float]:
 	return posicoes
 
 
-func _criar_produto_visual(indice: int, nome: String, posicao: Vector3) -> void:
+func _criar_produto_visual(indice: int, nome: String, posicao: Vector3, pai: Node3D) -> void:
 	var produto: Node3D = Node3D.new()
-	produto.name = "Produto%d" % indice
+	produto.name = "ProdutoN%d" % indice
 	produto.position = posicao
-	_container_produtos.add_child(produto)
-
+	if tipo_movel == "geladeira":
+		produto.scale = Vector3.ONE * ESCALA_PRODUTO_GELADEIRA
+	pai.add_child(produto)
 	if PRODUTOS_GARRAFA.has(nome):
 		_criar_garrafa_produto(produto, nome)
 	else:
@@ -570,17 +964,18 @@ func _cor_tampa_produto(nome: String) -> Color:
 func _atualizar_label() -> void:
 	if _label_produto == null:
 		return
-	var nome_exibido: String = produto_aceito
-	if nome_exibido.is_empty():
-		nome_exibido = "Vazio"
-	_label_produto.text = "%s\nQtd: %d/%d\nR$ %.2f" % [nome_exibido, quantidade_atual, capacidade_maxima, preco_venda]
+	var total: int = obter_quantidade_total()
+	var capacidade_total: int = num_niveis * capacidade_por_nivel
+	var titulo: String = "Geladeira" if tipo_movel == "geladeira" else "Estante"
+	_label_produto.text = "%s\nEstoque: %d/%d" % [titulo, total, capacidade_total]
 
 
 func _preco_atual_do_produto(nome: String) -> float:
-	for computador in get_tree().get_nodes_in_group("computador"):
-		if computador.has_method("obter_preco"):
-			return float(computador.obter_preco(nome))
-	return float(PRECOS_PADRAO.get(nome, preco_venda))
+	if is_inside_tree():
+		for computador in get_tree().get_nodes_in_group("computador"):
+			if computador.has_method("obter_preco"):
+				return float(computador.obter_preco(nome))
+	return float(PRECOS_PADRAO.get(nome, 15.0))
 
 
 func _cor_do_produto(nome: String) -> Color:

@@ -98,11 +98,24 @@ func _physics_process(delta: float) -> void:
 			_processar_saindo(delta)
 
 
+func _movel_tem_estoque(movel: Variant) -> bool:
+	if movel == null:
+		return false
+	var objeto: Object = movel as Object
+	if objeto == null:
+		return false
+	if objeto.has_method("tem_estoque"):
+		return bool(objeto.call("tem_estoque"))
+	if objeto.has_method("obter_quantidade_total"):
+		return int(objeto.call("obter_quantidade_total")) > 0
+	return int(movel.quantidade_atual) > 0
+
+
 func _escolher_prateleira() -> bool:
 	var disponiveis: Array = []
 	for grupo in ["prateleira", "geladeira"]:
 		for movel in get_tree().get_nodes_in_group(str(grupo)):
-			if int(movel.quantidade_atual) > 0:
+			if _movel_tem_estoque(movel):
 				disponiveis.append(movel)
 
 	if disponiveis.is_empty():
@@ -174,7 +187,11 @@ func _processar_indo_prateleira(delta: float) -> void:
 	if _distancia_horizontal(alvo) > TOLERANCIA_CHEGADA:
 		return
 
-	var resultado: Dictionary = _prateleira_alvo.retirar_produto()
+	var resultado: Dictionary = {}
+	if _prateleira_alvo.has_method("retirar_produto_aleatorio"):
+		resultado = _prateleira_alvo.retirar_produto_aleatorio()
+	elif _prateleira_alvo.has_method("retirar_produto"):
+		resultado = _prateleira_alvo.retirar_produto()
 	if bool(resultado.get("sucesso", false)):
 		var nome_produto: String = str(resultado.get("nome", ""))
 		itens.append({

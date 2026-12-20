@@ -223,12 +223,7 @@ func carregar_jogo() -> bool:
 	if typeof(estoque_bruto) == TYPE_ARRAY:
 		for item in (estoque_bruto as Array):
 			if typeof(item) == TYPE_DICTIONARY:
-				var dic_item: Dictionary = item as Dictionary
-				estoques_salvos.append({
-					"produto": str(dic_item.get("produto", "")),
-					"quantidade": int(dic_item.get("quantidade", 0)),
-					"preco": float(dic_item.get("preco", 0.0)),
-				})
+				estoques_salvos.append(_interpretar_item_estoque(item as Dictionary))
 
 	geladeiras_compradas_salvas = clampi(int(dados.get("geladeiras_compradas", 0)), 0, MAX_GELADEIRAS_TOTAL)
 	estoques_geladeiras_salvos = []
@@ -236,12 +231,7 @@ func carregar_jogo() -> bool:
 	if typeof(estoque_geladeiras_bruto) == TYPE_ARRAY:
 		for item in (estoque_geladeiras_bruto as Array):
 			if typeof(item) == TYPE_DICTIONARY:
-				var dic_geladeira: Dictionary = item as Dictionary
-				estoques_geladeiras_salvos.append({
-					"produto": str(dic_geladeira.get("produto", "")),
-					"quantidade": int(dic_geladeira.get("quantidade", 0)),
-					"preco": float(dic_geladeira.get("preco", 0.0)),
-				})
+				estoques_geladeiras_salvos.append(_interpretar_item_estoque(item as Dictionary))
 
 	operador_contratado = bool(dados.get("operador_contratado", false))
 	custo_fixo_dia = CUSTO_FIXO_BASE + (CUSTO_FIXO_OPERADOR if operador_contratado else 0.0)
@@ -253,6 +243,30 @@ func carregar_jogo() -> bool:
 	save_carregado = true
 	dinheiro_alterado.emit(dinheiro)
 	return true
+
+
+## Mantém tanto o formato novo (array "niveis") quanto o antigo (produto/quantidade/preco).
+func _interpretar_item_estoque(dic_item: Dictionary) -> Dictionary:
+	var entrada: Dictionary = {
+		"produto": str(dic_item.get("produto", "")),
+		"quantidade": int(dic_item.get("quantidade", 0)),
+		"preco": float(dic_item.get("preco", 0.0)),
+	}
+	var niveis_brutos: Variant = dic_item.get("niveis", null)
+	if typeof(niveis_brutos) == TYPE_ARRAY:
+		var niveis_lidos: Array = []
+		for nivel_bruto in (niveis_brutos as Array):
+			if typeof(nivel_bruto) != TYPE_DICTIONARY:
+				continue
+			var dic_nivel: Dictionary = nivel_bruto as Dictionary
+			niveis_lidos.append({
+				"indice": int(dic_nivel.get("indice", 0)),
+				"produto_aceito": str(dic_nivel.get("produto_aceito", "")),
+				"quantidade_atual": int(dic_nivel.get("quantidade_atual", 0)),
+				"preco_venda": float(dic_nivel.get("preco_venda", 0.0)),
+			})
+		entrada["niveis"] = niveis_lidos
+	return entrada
 
 
 func reiniciar_save() -> void:

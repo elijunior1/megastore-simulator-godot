@@ -80,6 +80,8 @@ func _montar_raycast() -> void:
 	raycast.enabled = true
 	raycast.collide_with_areas = false
 	raycast.collide_with_bodies = true
+	# Camada 1 (mundo/interagíveis) + camada 4 (níveis de prateleira/geladeira).
+	raycast.collision_mask = 5
 	raycast.add_exception(self)
 
 
@@ -178,6 +180,33 @@ func _alvo_na_mira():
 	return raycast.get_collider()
 
 
+## Extrai móvel pai e índice quando o alvo é um corpo de nível de prateleira.
+func _extrair_info_nivel(alvo: Variant) -> Dictionary:
+	if alvo == null:
+		return {}
+	var objeto: Object = alvo as Object
+	if objeto == null:
+		return {}
+	if not objeto.is_in_group("nivel_prateleira"):
+		return {}
+	if not objeto.has_method("obter_movel_pai") or not objeto.has_method("obter_indice_nivel"):
+		return {}
+	var movel: Variant = objeto.call("obter_movel_pai")
+	if movel == null or not is_instance_valid(movel):
+		return {}
+	var indice: int = int(objeto.call("obter_indice_nivel"))
+	return {"movel": movel, "indice": indice}
+
+
+func _obter_categoria_caixa() -> String:
+	if caixa_na_mao == null or not is_instance_valid(caixa_na_mao):
+		return ""
+	var categoria: Variant = caixa_na_mao.get("categoria")
+	if categoria == null:
+		return ""
+	return str(categoria)
+
+
 func _interagir() -> void:
 	if bloqueado:
 		return
@@ -202,10 +231,28 @@ func _interagir() -> void:
 			caixa_na_mao.pegar(ponto_mao)
 			if raycast != null:
 				raycast.add_exception(caixa_na_mao)
-	elif _eh_movel_estoque(alvo) and alvo.has_method("adicionar_produto"):
-		# Transfere uma unidade da caixa para a prateleira ou geladeira.
-		var nome: String = caixa_na_mao.produto_nome
-		if alvo.adicionar_produto(nome):
+	else:
+		# Transfere uma unidade da caixa para o nível específico na mira.
+		var abasteceu: bool = false
+		var info_nivel: Dictionary = _extrair_info_nivel(alvo)
+		if not info_nivel.is_empty():
+			var movel_nivel: Variant = info_nivel.get("movel", null)
+			var indice_nivel: int = int(info_nivel.get("indice", -1))
+			if (
+				movel_nivel != null
+				and is_instance_valid(movel_nivel)
+				and movel_nivel.has_method("adicionar_produto_no_nivel")
+			):
+				var nome_produto: String = str(caixa_na_mao.produto_nome)
+				abasteceu = bool(movel_nivel.adicionar_produto_no_nivel(
+					indice_nivel,
+					nome_produto,
+					_obter_categoria_caixa()
+				))
+		elif _eh_movel_estoque(alvo) and alvo.has_method("adicionar_produto"):
+			var nome_caixa: String = str(caixa_na_mao.produto_nome)
+			abasteceu = bool(alvo.adicionar_produto(nome_caixa))
+		if abasteceu:
 			caixa_na_mao.quantidade -= 1
 			if caixa_na_mao.quantidade <= 0:
 				_descartar_caixa_vazia()
@@ -252,12 +299,12 @@ func _atualizar_prompt() -> void:
 		caixa_na_mao = null
 
 	var alvo = _alvo_na_mira()
-	var texto := ""
+	var texto: String = ""
+	var info_nivel: Dictionary = _extrair_info_nivel(alvo)
 
-	# Tipagem explícita: "alvo" é dinâmico (retorno de _alvo_na_mira), então := não infere o tipo.
 	var no_caixa: bool = alvo != null and alvo.is_in_group("caixa") and alvo.has_method("cobrar")
 	var no_computador: bool = alvo != null and alvo.is_in_group("computador") and alvo.has_method("abrir_sistema")
-	var cobranca_disponivel := false
+	var cobranca_disponivel: bool = false
 	if no_caixa:
 		if alvo.has_method("pode_cobrar"):
 			cobranca_disponivel = bool(alvo.pode_cobrar())
@@ -268,19 +315,19 @@ func _atualizar_prompt() -> void:
 		texto = "[E] Cobrar Cliente"
 	elif no_computador:
 		texto = "[E] Usar Computador"
+	elif not info_nivel.is_empty():
+		texto = _montar_prompt_nivel(info_nivel)
 	elif caixa_na_mao == null:
 		if alvo != null and alvo.is_in_group("interagivel") and alvo.has_method("pegar"):
 			texto = "[E] Pegar Caixa"
 	else:
 		if _eh_movel_estoque(alvo):
 			var eh_geladeira: bool = alvo.is_in_group("geladeira")
-			var aceita := true
+			var aceita: bool = true
 			if alvo.has_method("aceita_produto"):
 				aceita = bool(alvo.aceita_produto(caixa_na_mao.produto_nome))
 			if aceita:
 				texto = "[E] Abastecer Geladeira" if eh_geladeira else "[E] Abastecer Prateleira"
-			elif alvo.quantidade_atual >= alvo.capacidade_maxima:
-				texto = "Geladeira cheia" if eh_geladeira else "Prateleira cheia"
 			else:
 				texto = "Produto incompatível"
 		else:
@@ -289,6 +336,51 @@ func _atualizar_prompt() -> void:
 	if texto != _prompt_atual:
 		_prompt_atual = texto
 		prompt_atualizado.emit(texto)
+
+
+func _montar_prompt_nivel(info_nivel: Dictionary) -> String:
+	var movel: Variant = info_nivel.get("movel", null)
+	var indice: int = int(info_nivel.get("indice", -1))
+	if movel == null or not is_instance_valid(movel) or indice < 0:
+		return ""
+	var numero_nivel: int = indice + 1
+	var produto_nivel: String = ""
+	var qtd_nivel: int = 0
+	var capacidade_nivel: int = 10
+	if movel.has_method("obter_produto_no_nivel"):
+		produto_nivel = str(movel.obter_produto_no_nivel(indice))
+	if movel.has_method("obter_quantidade_no_nivel"):
+		qtd_nivel = int(movel.obter_quantidade_no_nivel(indice))
+	if movel.has_method("obter_capacidade_por_nivel"):
+		capacidade_nivel = int(movel.obter_capacidade_por_nivel())
+	var nivel_vazio: bool = produto_nivel.is_empty() or qtd_nivel <= 0
+
+	if caixa_na_mao == null:
+		if nivel_vazio:
+			return "Nível %d (Vazio)" % numero_nivel
+		return "Nível %d: %s (%d/%d)" % [numero_nivel, produto_nivel, qtd_nivel, capacidade_nivel]
+
+	var nome_caixa: String = str(caixa_na_mao.produto_nome)
+	var categoria_caixa: String = _obter_categoria_caixa()
+	var pode: bool = false
+	if movel.has_method("pode_adicionar_no_nivel"):
+		pode = bool(movel.pode_adicionar_no_nivel(indice, nome_caixa, categoria_caixa))
+	elif movel.has_method("aceita_produto"):
+		pode = bool(movel.aceita_produto(nome_caixa))
+	if pode:
+		if nivel_vazio:
+			return "[E] Colocar %s no Nível %d (Vazio)" % [nome_caixa, numero_nivel]
+		return "[E] Abastecer Nível %d (%s - %d/%d)" % [
+			numero_nivel,
+			produto_nivel,
+			qtd_nivel,
+			capacidade_nivel,
+		]
+	if qtd_nivel >= capacidade_nivel:
+		return "Nível %d cheio" % numero_nivel
+	if not nivel_vazio and produto_nivel != nome_caixa:
+		return "Nível %d ocupado com %s" % [numero_nivel, produto_nivel]
+	return "Produto incompatível com o Nível %d" % numero_nivel
 
 
 func _eh_movel_estoque(alvo: Variant) -> bool:
