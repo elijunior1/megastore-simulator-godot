@@ -10,10 +10,13 @@ const ESPACO_FILA = 0.85
 const PONTO_APROXIMACAO_LOCAL = Vector3(0.0, 0.0, 3.6)
 
 const NOTAS_ENTREGA = [20.0, 50.0, 100.0]
-const NOTAS_TROCO = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
-const NOMES_NOTAS_TROCO = ["R$ 1", "R$ 2", "R$ 5", "R$ 10", "R$ 20", "R$ 50"]
+const NOTAS_TROCO: Array[float] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
+const NOMES_NOTAS_TROCO: Array[String] = ["R$ 1", "R$ 2", "R$ 5", "R$ 10", "R$ 20", "R$ 50"]
+const MOEDAS_TROCO: Array[float] = [0.05, 0.10, 0.25, 0.50]
+const NOMES_MOEDAS_TROCO: Array[String] = ["R$ 0,05", "R$ 0,10", "R$ 0,25", "R$ 0,50"]
 const TOLERANCIA_VALOR = 0.005
 const MAX_DIGITOS_CARTAO = 6
+const MAX_CASAS_DECIMAIS_CARTAO: int = 2
 const TEMPO_ATENDIMENTO_OPERADOR: float = 3.0
 const POSICAO_OPERADOR_LOCAL: Vector3 = Vector3(0.0, 0.0, -0.78)
 const COR_OPERADOR_CORPO: Color = Color(0.12, 0.45, 0.52)
@@ -443,17 +446,24 @@ func _montar_secao_cartao(coluna: VBoxContainer) -> void:
 		botao_numero.pressed.connect(_ao_digitar_digito.bind(texto_numero))
 		teclado.add_child(botao_numero)
 
-	var botao_limpar: Button = _criar_botao("Limpar", Vector2(130.0, 46.0))
-	botao_limpar.pressed.connect(_ao_limpar_cartao)
-	teclado.add_child(botao_limpar)
+	var botao_virgula: Button = _criar_botao(",", Vector2(130.0, 46.0))
+	botao_virgula.name = "BotaoVirgula"
+	botao_virgula.pressed.connect(_ao_digitar_virgula)
+	teclado.add_child(botao_virgula)
 
 	var botao_zero: Button = _criar_botao("0", Vector2(130.0, 46.0))
 	botao_zero.pressed.connect(_ao_digitar_digito.bind("0"))
 	teclado.add_child(botao_zero)
 
-	var botao_confirmar: Button = _criar_botao("Confirmar", Vector2(130.0, 46.0))
+	var botao_limpar: Button = _criar_botao("Limpar", Vector2(130.0, 46.0))
+	botao_limpar.pressed.connect(_ao_limpar_cartao)
+	teclado.add_child(botao_limpar)
+
+	var botao_confirmar: Button = _criar_botao("Confirmar", Vector2(260.0, 46.0))
+	botao_confirmar.name = "BotaoConfirmarCartao"
+	botao_confirmar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	botao_confirmar.pressed.connect(_ao_confirmar_cartao)
-	teclado.add_child(botao_confirmar)
+	_secao_cartao.add_child(botao_confirmar)
 
 
 func _montar_secao_dinheiro(coluna: VBoxContainer) -> void:
@@ -483,11 +493,27 @@ func _montar_secao_dinheiro(coluna: VBoxContainer) -> void:
 	_secao_dinheiro.add_child(grade_notas)
 
 	for i in range(NOTAS_TROCO.size()):
-		var valor_nota: float = float(NOTAS_TROCO[i])
-		var texto_nota: String = str(NOMES_NOTAS_TROCO[i])
+		var valor_nota: float = NOTAS_TROCO[i]
+		var texto_nota: String = NOMES_NOTAS_TROCO[i]
 		var botao_nota: Button = _criar_botao(texto_nota, Vector2(160.0, 44.0))
 		botao_nota.pressed.connect(_adicionar_troco.bind(valor_nota))
 		grade_notas.add_child(botao_nota)
+
+	# Fileira de moedas para completar trocos com centavos.
+	var grade_moedas: GridContainer = GridContainer.new()
+	grade_moedas.name = "GradeMoedas"
+	grade_moedas.columns = 4
+	grade_moedas.add_theme_constant_override("h_separation", 8)
+	grade_moedas.add_theme_constant_override("v_separation", 8)
+	grade_moedas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_secao_dinheiro.add_child(grade_moedas)
+
+	for i in range(MOEDAS_TROCO.size()):
+		var valor_moeda: float = MOEDAS_TROCO[i]
+		var texto_moeda: String = NOMES_MOEDAS_TROCO[i]
+		var botao_moeda: Button = _criar_botao(texto_moeda, Vector2(124.0, 42.0))
+		botao_moeda.pressed.connect(_adicionar_troco.bind(valor_moeda))
+		grade_moedas.add_child(botao_moeda)
 
 	var botao_zerar: Button = _criar_botao("Zerar Troco", Vector2(200.0, 42.0))
 	botao_zerar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -513,6 +539,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		tecla = tecla_evento.physical_keycode
 	if tecla == KEY_ESCAPE or event.is_action_pressed("ui_cancel"):
 		fechar_atendimento()
+		get_viewport().set_input_as_handled()
+		return
+	if _forma_pagamento != "Cartão":
+		return
+	var codigo_digitado: int = tecla_evento.unicode
+	if tecla == KEY_COMMA or tecla == KEY_PERIOD or tecla == KEY_KP_PERIOD or codigo_digitado == 44 or codigo_digitado == 46:
+		_ao_digitar_virgula()
+		get_viewport().set_input_as_handled()
+		return
+	if tecla >= KEY_0 and tecla <= KEY_9:
+		_ao_digitar_digito(str(tecla - KEY_0))
+		get_viewport().set_input_as_handled()
+		return
+	if codigo_digitado >= 48 and codigo_digitado <= 57:
+		_ao_digitar_digito(str(codigo_digitado - 48))
 		get_viewport().set_input_as_handled()
 
 
@@ -607,13 +648,25 @@ func _preencher_atendimento(cliente) -> void:
 		_definir_status("Selecione as notas e moedas para formar o troco necessário.")
 
 
+func _em_centavos(valor: float) -> int:
+	return roundi(valor * 100.0)
+
+
+func _valor_cartao_digitado() -> float:
+	if _entrada_cartao.is_empty():
+		return 0.0
+	var texto: String = _entrada_cartao.replace(",", ".")
+	if texto.ends_with("."):
+		texto += "0"
+	if not texto.is_valid_float():
+		return 0.0
+	return float(texto)
+
+
 func _atualizar_ui_cartao() -> void:
 	if _label_valor_digitado == null:
 		return
-	var valor_digitado: float = 0.0
-	if not _entrada_cartao.is_empty():
-		valor_digitado = float(int(_entrada_cartao))
-	_label_valor_digitado.text = "Valor digitado: R$ %.2f" % valor_digitado
+	_label_valor_digitado.text = "Valor digitado: R$ %.2f" % _valor_cartao_digitado()
 
 
 func _atualizar_ui_dinheiro() -> void:
@@ -624,17 +677,38 @@ func _atualizar_ui_dinheiro() -> void:
 	if _label_troco_selecionado != null:
 		_label_troco_selecionado.text = "Troco Selecionado: R$ %.2f" % _troco_selecionado
 	if _botao_confirmar_dinheiro != null:
-		_botao_confirmar_dinheiro.disabled = absf(_troco_selecionado - _troco_necessario) > TOLERANCIA_VALOR
+		_botao_confirmar_dinheiro.disabled = _em_centavos(_troco_selecionado) != _em_centavos(_troco_necessario)
 
 
 func _ao_digitar_digito(digito: String) -> void:
 	if not _atendimento_aberto or _forma_pagamento != "Cartão":
 		return
-	if _entrada_cartao.length() >= MAX_DIGITOS_CARTAO:
+	if not digito.is_valid_int():
 		return
-	if _entrada_cartao == "0":
-		_entrada_cartao = ""
+	var posicao_virgula: int = _entrada_cartao.find(",")
+	if posicao_virgula >= 0:
+		var casas_decimais: int = _entrada_cartao.length() - posicao_virgula - 1
+		if casas_decimais >= MAX_CASAS_DECIMAIS_CARTAO:
+			return
+	else:
+		if _entrada_cartao == "0":
+			_entrada_cartao = ""
+		if _entrada_cartao.length() >= MAX_DIGITOS_CARTAO:
+			return
 	_entrada_cartao += digito
+	_atualizar_ui_cartao()
+	_definir_status("")
+
+
+func _ao_digitar_virgula() -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+		return
+	if _entrada_cartao.contains(","):
+		return
+	if _entrada_cartao.is_empty():
+		_entrada_cartao = "0,"
+	else:
+		_entrada_cartao += ","
 	_atualizar_ui_cartao()
 	_definir_status("")
 
@@ -653,8 +727,9 @@ func _ao_confirmar_cartao() -> void:
 	if _entrada_cartao.is_empty():
 		_definir_status("Digite o valor da compra antes de confirmar.")
 		return
-	var valor_digitado: float = float(int(_entrada_cartao))
-	if absf(valor_digitado - _total) > TOLERANCIA_VALOR:
+	var valor_digitado: float = _valor_cartao_digitado()
+	var total_compra: float = _total
+	if roundi(valor_digitado * 100.0) != roundi(total_compra * 100.0):
 		_definir_status("Valor incorreto. O total a pagar é R$ %.2f." % _total)
 		return
 	_finalizar_atendimento()
@@ -663,15 +738,15 @@ func _ao_confirmar_cartao() -> void:
 func _adicionar_troco(valor: float) -> void:
 	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
 		return
-	_troco_selecionado += valor
+	_troco_selecionado = float(_em_centavos(_troco_selecionado + valor)) / 100.0
 	_atualizar_ui_dinheiro()
-	var diferenca: float = _troco_necessario - _troco_selecionado
-	if absf(diferenca) <= TOLERANCIA_VALOR:
+	var diferenca_centavos: int = _em_centavos(_troco_necessario) - _em_centavos(_troco_selecionado)
+	if diferenca_centavos == 0:
 		_definir_status("Troco correto! Clique em Confirmar Pagamento.")
-	elif diferenca > 0.0:
-		_definir_status("Ainda faltam R$ %.2f no troco." % diferenca)
+	elif diferenca_centavos > 0:
+		_definir_status("Ainda faltam R$ %.2f no troco." % (float(diferenca_centavos) / 100.0))
 	else:
-		_definir_status("O troco passou do necessário em R$ %.2f. Use Zerar Troco." % (-diferenca))
+		_definir_status("O troco passou do necessário em R$ %.2f. Use Zerar Troco." % (float(-diferenca_centavos) / 100.0))
 
 
 func _ao_zerar_troco() -> void:
@@ -679,7 +754,7 @@ func _ao_zerar_troco() -> void:
 		return
 	_troco_selecionado = 0.0
 	_atualizar_ui_dinheiro()
-	if _troco_necessario <= TOLERANCIA_VALOR:
+	if _em_centavos(_troco_necessario) == 0:
 		_definir_status("Troco correto! Clique em Confirmar Pagamento.")
 	else:
 		_definir_status("Troco zerado. Selecione R$ %.2f." % _troco_necessario)
@@ -688,7 +763,7 @@ func _ao_zerar_troco() -> void:
 func _ao_confirmar_dinheiro() -> void:
 	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
 		return
-	if absf(_troco_selecionado - _troco_necessario) > TOLERANCIA_VALOR:
+	if _em_centavos(_troco_selecionado) != _em_centavos(_troco_necessario):
 		_definir_status("Troco incorreto. O troco necessário é R$ %.2f." % _troco_necessario)
 		return
 	_finalizar_atendimento()
