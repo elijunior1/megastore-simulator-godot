@@ -88,6 +88,9 @@ const MAX_GELADEIRAS = 3
 const CUSTO_OPERADOR: float = 600.0
 const CUSTO_FIXO_OPERADOR: float = 60.0
 const DIA_MINIMO_OPERADOR: int = 3
+const CUSTO_REPOSITOR: float = 450.0
+const CUSTO_FIXO_REPOSITOR: float = 50.0
+const DIA_MINIMO_REPOSITOR: int = 2
 
 const TAMANHO_MESA = Vector3(1.6, 0.8, 0.8)
 const ALTURA_MESA = 0.8
@@ -120,6 +123,7 @@ var _entregas_realizadas: int = 0
 var _prateleiras_compradas: int = 0
 var _geladeiras_compradas: int = 0
 var _operador_contratado: bool = false
+var _repositor_contratado: bool = false
 ## Gerenciador do caminhão de entregas (definido pelo mundo; fallback por grupo).
 var caminhao_entrega: Node = null
 
@@ -133,6 +137,8 @@ var _label_geladeiras: Label
 var _botao_geladeira: Button
 var _label_operador: Label
 var _botao_operador: Button
+var _label_repositor: Label
+var _botao_repositor: Button
 var _botao_encerrar_dia: Button
 
 
@@ -477,6 +483,24 @@ func _criar_secao_funcionarios() -> VBoxContainer:
 
 	secao.add_child(_criar_rotulo("Funcionários", 22, Color(1.0, 0.88, 0.35)))
 
+	var linha_repositor: HBoxContainer = HBoxContainer.new()
+	linha_repositor.name = "LinhaRepositor"
+	linha_repositor.add_theme_constant_override("separation", 10)
+	secao.add_child(linha_repositor)
+
+	_label_repositor = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
+	_label_repositor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label_repositor.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha_repositor.add_child(_label_repositor)
+
+	_botao_repositor = Button.new()
+	_botao_repositor.name = "BotaoContratarRepositor"
+	_botao_repositor.text = "Contratar Repositor (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_REPOSITOR, CUSTO_FIXO_REPOSITOR]
+	_botao_repositor.custom_minimum_size = Vector2(300.0, 42.0)
+	_botao_repositor.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_repositor.pressed.connect(_comprar_repositor)
+	linha_repositor.add_child(_botao_repositor)
+
 	var linha: HBoxContainer = HBoxContainer.new()
 	linha.add_theme_constant_override("separation", 10)
 	secao.add_child(linha)
@@ -586,8 +610,12 @@ func obter_operador_contratado() -> bool:
 	return _operador_contratado
 
 
-## Restaura preços, móveis comprados e operador a partir do save.
-func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int, geladeiras_compradas: int = 0, operador_contratado: bool = false) -> void:
+func obter_repositor_contratado() -> bool:
+	return _repositor_contratado
+
+
+## Restaura preços, móveis comprados e funcionários a partir do save.
+func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int, geladeiras_compradas: int = 0, operador_contratado: bool = false, repositor_contratado: bool = false) -> void:
 	for chave in precos.keys():
 		var nome_original: String = str(chave)
 		# Save antigo com "Arroz 5kg" em outra escala: mantém o preço padrão de mercado.
@@ -599,6 +627,7 @@ func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int, ge
 	_prateleiras_compradas = clampi(prateleiras_compradas, 0, posicoes_expansao.size())
 	_geladeiras_compradas = clampi(geladeiras_compradas, 0, posicoes_geladeiras.size())
 	_operador_contratado = operador_contratado
+	_repositor_contratado = repositor_contratado
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
 	_atualizar_funcionarios_ui()
@@ -805,6 +834,39 @@ func _comprar_geladeira() -> void:
 	_definir_status("Geladeira de Bebidas instalada (%d/%d na loja)." % [total_geladeiras + 1, MAX_GELADEIRAS])
 
 
+func _comprar_repositor() -> void:
+	var gm: Node = _obter_game_manager()
+	if gm == null:
+		_definir_status("Sistema de economia indisponível.")
+		return
+
+	if _repositor_contratado or bool(gm.repositor_contratado):
+		_definir_status("O Repositor já foi contratado.")
+		_atualizar_funcionarios_ui()
+		return
+
+	if _obter_dia_atual() < DIA_MINIMO_REPOSITOR:
+		_definir_status("O Repositor estará disponível a partir do Dia %d." % DIA_MINIMO_REPOSITOR)
+		_atualizar_funcionarios_ui()
+		return
+
+	var saldo: float = float(gm.dinheiro)
+	if saldo + 0.001 < CUSTO_REPOSITOR:
+		_definir_status("Saldo insuficiente para contratar o Repositor (faltam R$ %.2f)." % (CUSTO_REPOSITOR - saldo))
+		return
+
+	gm.adicionar_dinheiro(-CUSTO_REPOSITOR)
+	_repositor_contratado = true
+	if gm.has_method("definir_repositor_contratado"):
+		gm.definir_repositor_contratado(true)
+	else:
+		gm.repositor_contratado = true
+
+	_atualizar_saldo()
+	_atualizar_funcionarios_ui()
+	_definir_status("Repositor contratado! Ele abastece prateleiras e geladeiras automaticamente (+R$ %.2f/dia de custo fixo)." % CUSTO_FIXO_REPOSITOR)
+
+
 func _comprar_operador() -> void:
 	var gm: Node = _obter_game_manager()
 	if gm == null:
@@ -857,11 +919,32 @@ func _atualizar_moveis_ui() -> void:
 
 func _atualizar_funcionarios_ui() -> void:
 	var contratado: bool = _operador_contratado
+	var repositor_contratado: bool = _repositor_contratado
 	var gm: Node = _obter_game_manager()
 	if gm != null and bool(gm.operador_contratado):
 		contratado = true
 		_operador_contratado = true
+	if gm != null and bool(gm.repositor_contratado):
+		repositor_contratado = true
+		_repositor_contratado = true
 	var dia_atual: int = _obter_dia_atual()
+	if _label_repositor != null:
+		if repositor_contratado:
+			_label_repositor.text = "Repositor: contratado\nAbastece prateleiras e geladeiras | Custo fixo diário: +R$ %.2f" % CUSTO_FIXO_REPOSITOR
+		elif dia_atual < DIA_MINIMO_REPOSITOR:
+			_label_repositor.text = "Repositor: bloqueado\nDisponível a partir do Dia %d | Salário: R$ %.2f/dia" % [DIA_MINIMO_REPOSITOR, CUSTO_FIXO_REPOSITOR]
+		else:
+			_label_repositor.text = "Repositor: não contratado\nAbastece a loja automaticamente por R$ %.2f de custo fixo diário" % CUSTO_FIXO_REPOSITOR
+	if _botao_repositor != null:
+		if repositor_contratado:
+			_botao_repositor.disabled = true
+			_botao_repositor.text = "Repositor Contratado"
+		elif dia_atual < DIA_MINIMO_REPOSITOR:
+			_botao_repositor.disabled = true
+			_botao_repositor.text = "Disponível a partir do Dia %d (R$ %.2f)" % [DIA_MINIMO_REPOSITOR, CUSTO_REPOSITOR]
+		else:
+			_botao_repositor.disabled = false
+			_botao_repositor.text = "Contratar Repositor (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_REPOSITOR, CUSTO_FIXO_REPOSITOR]
 	if _label_operador != null:
 		if contratado:
 			_label_operador.text = "Operador de Caixa: contratado\nAtende a fila em 3s | Custo fixo diário: +R$ %.2f" % CUSTO_FIXO_OPERADOR

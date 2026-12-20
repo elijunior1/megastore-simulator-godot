@@ -20,6 +20,7 @@ const MAX_PRATELEIRAS_TOTAL: int = 8
 const MAX_GELADEIRAS_TOTAL: int = 3
 const CUSTO_FIXO_BASE: float = 35.0
 const CUSTO_FIXO_OPERADOR: float = 60.0
+const CUSTO_FIXO_REPOSITOR: float = 50.0
 const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
 const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
 const PRECO_PADRAO_ARROZ: float = 4.5
@@ -38,6 +39,7 @@ var gastos_dia: float = 0.0
 var clientes_atendidos_dia: int = 0
 var custo_fixo_dia: float = CUSTO_FIXO_BASE
 var operador_contratado: bool = false
+var repositor_contratado: bool = false
 
 # Dados carregados do save para o mundo reconstruir móveis e preços.
 var save_carregado: bool = false
@@ -114,7 +116,21 @@ func registrar_cliente_atendido() -> void:
 ## Atualiza o status do operador de caixa e o custo fixo diário correspondente.
 func definir_operador_contratado(contratado: bool) -> void:
 	operador_contratado = contratado
-	custo_fixo_dia = CUSTO_FIXO_BASE + (CUSTO_FIXO_OPERADOR if contratado else 0.0)
+	_recalcular_custo_fixo()
+
+
+## Atualiza o status do repositor e o custo fixo diário correspondente.
+func definir_repositor_contratado(contratado: bool) -> void:
+	repositor_contratado = contratado
+	_recalcular_custo_fixo()
+
+
+func _recalcular_custo_fixo() -> void:
+	custo_fixo_dia = CUSTO_FIXO_BASE
+	if operador_contratado:
+		custo_fixo_dia += CUSTO_FIXO_OPERADOR
+	if repositor_contratado:
+		custo_fixo_dia += CUSTO_FIXO_REPOSITOR
 
 
 func obter_hora_formatada() -> String:
@@ -223,6 +239,7 @@ func salvar_jogo() -> bool:
 		"geladeiras_compradas": clampi(geladeiras_compradas, 0, MAX_GELADEIRAS_TOTAL),
 		"estoque_geladeiras": estoque_geladeiras,
 		"operador_contratado": operador_contratado,
+		"repositor_contratado": repositor_contratado,
 		"fila_proximo_dia": fila_proximo_dia,
 	}
 
@@ -295,7 +312,8 @@ func carregar_jogo() -> bool:
 				estoques_geladeiras_salvos.append(_interpretar_item_estoque(item as Dictionary))
 
 	operador_contratado = bool(dados.get("operador_contratado", false))
-	custo_fixo_dia = CUSTO_FIXO_BASE + (CUSTO_FIXO_OPERADOR if operador_contratado else 0.0)
+	repositor_contratado = bool(dados.get("repositor_contratado", false))
+	_recalcular_custo_fixo()
 
 	fila_proximo_dia_salva = []
 	var fila_bruta: Variant = dados.get("fila_proximo_dia", [])
@@ -380,6 +398,7 @@ func reiniciar_save() -> void:
 	gastos_dia = 0.0
 	clientes_atendidos_dia = 0
 	operador_contratado = false
+	repositor_contratado = false
 	custo_fixo_dia = CUSTO_FIXO_BASE
 	expediente_aberto = true
 	expediente_encerrado = false

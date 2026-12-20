@@ -33,6 +33,8 @@ var _segurando: bool = false
 var _pai_original: Node = null
 var _camada_original: int = 0
 var _mascara_original: int = 0
+## True enquanto a caixa está na mão do jogador ou do Repositor.
+var sendo_carregada: bool = false
 
 
 func _ready() -> void:
@@ -234,6 +236,7 @@ func pegar(suporte_mao: Node3D) -> void:
 		return
 
 	_segurando = true
+	sendo_carregada = true
 	_pai_original = get_parent()
 	_camada_original = collision_layer
 	_mascara_original = collision_mask
@@ -256,6 +259,7 @@ func soltar() -> void:
 		return
 
 	_segurando = false
+	sendo_carregada = false
 
 	var transform_global: Transform3D = global_transform
 	var destino: Node = _pai_original

@@ -13,9 +13,11 @@ const ComputadorScript = preload("res://scripts/computador.gd")
 const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
 const PortaAutomaticaScript = preload("res://scripts/porta_automatica.gd")
 const SuporteCestinhasScript = preload("res://scripts/suporte_cestinhas.gd")
+const RepositorScript = preload("res://scripts/repositor.gd")
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
 const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
+const POSICAO_REPOSITOR: Vector3 = Vector3(1.8, 0.0, 6.8)
 # 4 prateleiras em fileira, à esquerda do caixa, para os clientes não cruzarem o balcão.
 const POSICOES_PRATELEIRAS = [
 	Vector3(-4.0, 0.0, -2.5),
@@ -104,6 +106,7 @@ var _label_tempo: Label
 var _game_manager = null
 var _timer_clientes: Timer
 var _jogador = null
+var _repositor: Node3D = null
 
 
 func _ready() -> void:
@@ -126,6 +129,7 @@ func _ready() -> void:
 	_criar_caminhao_entrega(posicoes_zona)
 	_criar_fardo_inicial(posicoes_zona)
 	_aplicar_dados_salvos()
+	_verificar_repositor_contratado()
 	_criar_interface(_jogador)
 	_criar_timer_clientes()
 	_game_manager.bloqueio_solicitado.connect(_ao_solicitar_bloqueio)
@@ -133,6 +137,10 @@ func _ready() -> void:
 	_game_manager.dia_iniciado.connect(_ao_iniciar_dia)
 	if bool(_game_manager.expediente_aberto):
 		_spawnar_cliente()
+
+
+func _process(_delta: float) -> void:
+	_verificar_repositor_contratado()
 
 
 func _criar_ambiente() -> void:
@@ -652,7 +660,8 @@ func _aplicar_dados_salvos() -> void:
 			_game_manager.precos_salvos,
 			int(_game_manager.prateleiras_compradas_salvas),
 			int(_game_manager.geladeiras_compradas_salvas),
-			bool(_game_manager.operador_contratado)
+			bool(_game_manager.operador_contratado),
+			bool(_game_manager.repositor_contratado)
 		)
 
 	_restaurar_estoque_grupo("prateleira", _game_manager.estoques_salvos)
@@ -662,6 +671,26 @@ func _aplicar_dados_salvos() -> void:
 	if caminhao != null and caminhao.has_method("restaurar_fila_proximo_dia"):
 		var fila_salva: Array = _game_manager.fila_proximo_dia_salva as Array
 		caminhao.restaurar_fila_proximo_dia(fila_salva)
+
+
+## Instancia o Repositor dentro da loja quando ele estiver contratado
+## (tanto ao carregar um save quanto logo após a contratação no computador).
+func _verificar_repositor_contratado() -> void:
+	if _game_manager == null or not is_instance_valid(_game_manager):
+		return
+	var contratado: bool = false
+	var contratado_variant: Variant = _game_manager.get("repositor_contratado")
+	if typeof(contratado_variant) == TYPE_BOOL:
+		contratado = bool(contratado_variant)
+	if contratado and (_repositor == null or not is_instance_valid(_repositor)):
+		var repositor: CharacterBody3D = RepositorScript.new()
+		repositor.name = "Repositor"
+		repositor.position = POSICAO_REPOSITOR
+		add_child(repositor)
+		_repositor = repositor
+	elif not contratado and _repositor != null and is_instance_valid(_repositor):
+		_repositor.queue_free()
+		_repositor = null
 
 
 func _restaurar_estoque_grupo(grupo: String, estoques: Array) -> void:
