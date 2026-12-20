@@ -85,8 +85,9 @@ const CUSTO_PRATELEIRA = 80.0
 const MAX_PRATELEIRAS = 8
 const CUSTO_GELADEIRA = 150.0
 const MAX_GELADEIRAS = 3
-const CUSTO_OPERADOR = 250.0
-const CUSTO_FIXO_OPERADOR = 40.0
+const CUSTO_OPERADOR: float = 600.0
+const CUSTO_FIXO_OPERADOR: float = 60.0
+const DIA_MINIMO_OPERADOR: int = 3
 
 const TAMANHO_MESA = Vector3(1.6, 0.8, 0.8)
 const ALTURA_MESA = 0.8
@@ -487,7 +488,7 @@ func _criar_secao_funcionarios() -> VBoxContainer:
 
 	_botao_operador = Button.new()
 	_botao_operador.name = "BotaoContratarOperador"
-	_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f)" % CUSTO_OPERADOR
+	_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_OPERADOR, CUSTO_FIXO_OPERADOR]
 	_botao_operador.custom_minimum_size = Vector2(300.0, 42.0)
 	_botao_operador.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_botao_operador.pressed.connect(_comprar_operador)
@@ -805,13 +806,18 @@ func _comprar_geladeira() -> void:
 
 
 func _comprar_operador() -> void:
-	var gm = _obter_game_manager()
+	var gm: Node = _obter_game_manager()
 	if gm == null:
 		_definir_status("Sistema de economia indisponível.")
 		return
 
 	if _operador_contratado or bool(gm.operador_contratado):
 		_definir_status("O Operador de Caixa já foi contratado.")
+		_atualizar_funcionarios_ui()
+		return
+
+	if _obter_dia_atual() < DIA_MINIMO_OPERADOR:
+		_definir_status("O Operador de Caixa estará disponível a partir do Dia %d." % DIA_MINIMO_OPERADOR)
 		_atualizar_funcionarios_ui()
 		return
 
@@ -851,21 +857,28 @@ func _atualizar_moveis_ui() -> void:
 
 func _atualizar_funcionarios_ui() -> void:
 	var contratado: bool = _operador_contratado
-	var gm = _obter_game_manager()
+	var gm: Node = _obter_game_manager()
 	if gm != null and bool(gm.operador_contratado):
 		contratado = true
 		_operador_contratado = true
+	var dia_atual: int = _obter_dia_atual()
 	if _label_operador != null:
 		if contratado:
 			_label_operador.text = "Operador de Caixa: contratado\nAtende a fila em 3s | Custo fixo diário: +R$ %.2f" % CUSTO_FIXO_OPERADOR
+		elif dia_atual < DIA_MINIMO_OPERADOR:
+			_label_operador.text = "Operador de Caixa: bloqueado\nDisponível a partir do Dia %d | Salário: R$ %.2f/dia" % [DIA_MINIMO_OPERADOR, CUSTO_FIXO_OPERADOR]
 		else:
 			_label_operador.text = "Operador de Caixa: não contratado\nAtende a fila automaticamente por R$ %.2f de custo fixo diário" % CUSTO_FIXO_OPERADOR
 	if _botao_operador != null:
-		_botao_operador.disabled = contratado
 		if contratado:
+			_botao_operador.disabled = true
 			_botao_operador.text = "Operador de Caixa Contratado"
+		elif dia_atual < DIA_MINIMO_OPERADOR:
+			_botao_operador.disabled = true
+			_botao_operador.text = "Disponível a partir do Dia %d (R$ %.2f)" % [DIA_MINIMO_OPERADOR, CUSTO_OPERADOR]
 		else:
-			_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f)" % CUSTO_OPERADOR
+			_botao_operador.disabled = false
+			_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_OPERADOR, CUSTO_FIXO_OPERADOR]
 
 
 func _alterar_preco(nome: String, delta: float) -> void:
@@ -906,6 +919,16 @@ func _atualizar_saldo() -> void:
 func _definir_status(texto: String) -> void:
 	if _label_status != null:
 		_label_status.text = texto
+
+
+func _obter_dia_atual() -> int:
+	var gm: Node = _obter_game_manager()
+	if gm == null:
+		return 1
+	var dia_variant: Variant = gm.get("dia_atual")
+	if typeof(dia_variant) == TYPE_INT:
+		return int(dia_variant)
+	return 1
 
 
 func _obter_game_manager():

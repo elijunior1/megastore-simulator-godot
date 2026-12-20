@@ -15,16 +15,16 @@ const HORAS_POR_SEGUNDO: float = 0.06
 const TEMPO_AVISO: float = 4.0
 const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
-const DINHEIRO_INICIAL: float = 350.0
+const DINHEIRO_INICIAL: float = 150.0
 const MAX_PRATELEIRAS_TOTAL: int = 8
 const MAX_GELADEIRAS_TOTAL: int = 3
-const CUSTO_FIXO_BASE: float = 25.0
-const CUSTO_FIXO_OPERADOR: float = 40.0
+const CUSTO_FIXO_BASE: float = 35.0
+const CUSTO_FIXO_OPERADOR: float = 60.0
 const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
 const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
 const PRECO_PADRAO_ARROZ: float = 4.5
 
-var dinheiro: float = 350.0
+var dinheiro: float = DINHEIRO_INICIAL
 
 # Relógio / ciclo do dia.
 var dia_atual: int = 1
@@ -36,7 +36,7 @@ var expediente_encerrado: bool = false
 var receita_dia: float = 0.0
 var gastos_dia: float = 0.0
 var clientes_atendidos_dia: int = 0
-var custo_fixo_dia: float = 25.0
+var custo_fixo_dia: float = CUSTO_FIXO_BASE
 var operador_contratado: bool = false
 
 # Dados carregados do save para o mundo reconstruir móveis e preços.

@@ -23,7 +23,6 @@ const POSICOES_PRATELEIRAS = [
 	Vector3(-0.4, 0.0, -2.5),
 	Vector3(1.4, 0.0, -2.5),
 ]
-const POSICOES_CAIXAS = [Vector3(-0.8, 0.4, 1.6), Vector3(0.8, 0.4, 1.6)]
 const POSICAO_CAIXA_REGISTRADORA = Vector3(4.6, 0.0, 3.0)
 # Computador no canto frontal esquerdo, sem bloquear o caminho até o corredor de expansão.
 const POSICAO_COMPUTADOR = Vector3(-5.2, 0.0, 6.6)
@@ -45,7 +44,16 @@ const POSICOES_GELADEIRAS = [
 ]
 # Área de entrega externa: calçada, zona de descarga e rua do caminhão.
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
-const INTERVALO_CLIENTE = 8.0
+## Fardo único do início de jogo: o jogador precisa buscá-lo na Zona de Descarga.
+const PRODUTO_FARDO_INICIAL: String = "Feijão 1kg"
+const UNIDADES_FARDO_INICIAL: int = 10
+const ALTURA_FARDO_INICIAL: float = 0.17
+## Ritmo de chegada dos clientes por dia: começa espaçado e acelera com a reputação.
+const INTERVALO_CLIENTE_DIA1: float = 11.0
+const INTERVALO_CLIENTE_DIA2: float = 9.5
+const INTERVALO_CLIENTE_BASE: float = 8.0
+const INTERVALO_CLIENTE_REDUCAO_DIA: float = 0.3
+const INTERVALO_CLIENTE_MINIMO: float = 6.0
 const MAX_CLIENTES = 6
 
 const CALCADA_COMPRIMENTO: float = 56.0
@@ -112,11 +120,11 @@ func _ready() -> void:
 	_jogador = _criar_jogador()
 	_criar_prateleiras()
 	_criar_geladeiras()
-	_criar_caixas()
 	_criar_caixa_registradora()
 	var posicoes_zona: Array = _criar_zona_descarga()
 	_criar_computador()
 	_criar_caminhao_entrega(posicoes_zona)
+	_criar_fardo_inicial(posicoes_zona)
 	_aplicar_dados_salvos()
 	_criar_interface(_jogador)
 	_criar_timer_clientes()
@@ -581,15 +589,20 @@ func _criar_geladeiras() -> void:
 		add_child(geladeira)
 
 
-func _criar_caixas() -> void:
-	for i in range(POSICOES_CAIXAS.size()):
-		var caixa = CaixaScript.new()
-		caixa.name = "CaixaEntrega%d" % (i + 1)
-		caixa.produto_nome = "Arroz 1kg"
-		caixa.quantidade = 30
-		caixa.position = POSICOES_CAIXAS[i]
-		caixa.rotation = Vector3(0.0, deg_to_rad(-12.0 + 24.0 * float(i)), 0.0)
-		add_child(caixa)
+func _criar_fardo_inicial(posicoes_zona: Array) -> void:
+	if bool(_game_manager.save_carregado):
+		return
+	if posicoes_zona.is_empty():
+		return
+
+	var caixa: CaixaScript = CaixaScript.new()
+	caixa.name = "FardoInicial"
+	caixa.produto_nome = PRODUTO_FARDO_INICIAL
+	caixa.categoria = "secos"
+	caixa.quantidade = UNIDADES_FARDO_INICIAL
+	add_child(caixa)
+	var posicao_slot: Vector3 = posicoes_zona[0] as Vector3
+	caixa.global_position = posicao_slot + Vector3(0.0, ALTURA_FARDO_INICIAL, 0.0)
 
 
 func _criar_game_manager() -> void:
@@ -664,13 +677,29 @@ func _restaurar_estoque_grupo(grupo: String, estoques: Array) -> void:
 func _criar_timer_clientes() -> void:
 	_timer_clientes = Timer.new()
 	_timer_clientes.name = "TimerClientes"
-	_timer_clientes.wait_time = INTERVALO_CLIENTE
+	_timer_clientes.wait_time = _obter_intervalo_clientes()
 	_timer_clientes.one_shot = false
 	_timer_clientes.autostart = false
 	add_child(_timer_clientes)
 	_timer_clientes.timeout.connect(_spawnar_cliente)
 	if bool(_game_manager.expediente_aberto):
 		_timer_clientes.start()
+
+
+## Intervalo entre clientes conforme o dia: 11s no Dia 1, 9.5s no Dia 2 e,
+## a partir do Dia 3, 8s reduzindo 0.3s por dia até o piso de 6s.
+func _obter_intervalo_clientes() -> float:
+	var dia: int = 1
+	if _game_manager != null and is_instance_valid(_game_manager):
+		var dia_variant: Variant = _game_manager.get("dia_atual")
+		if typeof(dia_variant) == TYPE_INT:
+			dia = int(dia_variant)
+	if dia <= 1:
+		return INTERVALO_CLIENTE_DIA1
+	if dia == 2:
+		return INTERVALO_CLIENTE_DIA2
+	var intervalo: float = INTERVALO_CLIENTE_BASE - INTERVALO_CLIENTE_REDUCAO_DIA * float(dia - 3)
+	return maxf(intervalo, INTERVALO_CLIENTE_MINIMO)
 
 
 func _spawnar_cliente() -> void:
@@ -832,6 +861,7 @@ func _ao_encerrar_expediente() -> void:
 
 func _ao_iniciar_dia(_dia: int) -> void:
 	if _timer_clientes != null:
+		_timer_clientes.wait_time = _obter_intervalo_clientes()
 		_timer_clientes.start()
 	_spawnar_cliente()
 
