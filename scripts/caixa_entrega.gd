@@ -10,8 +10,16 @@ extends RigidBody3D
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 const PRODUTO_ARROZ: String = "Arroz 1kg"
 const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
+## Unidades por fardo/caixa conforme o produto (mesma tabela do computador).
+const UNIDADES_POR_PRODUTO: Dictionary = {
+	"Arroz 1kg": 30,
+	"Feijão 1kg": 10,
+	"Café 500g": 20,
+	"Óleo 900ml": 20,
+	"Leite 1L": 12,
+	"Refrigerante 2L": 6,
+}
 const UNIDADES_PADRAO: int = 6
-const UNIDADES_FARDO_ARROZ: int = 30
 const TAMANHO = Vector3(0.4, 0.3, 0.4)
 const COR_CAIXA = Color(0.72, 0.52, 0.3)
 const COR_ARROZ = Color(0.93, 0.92, 0.88)
@@ -32,10 +40,21 @@ func _ready() -> void:
 	if produto_nome == PRODUTO_ARROZ_ANTIGO:
 		produto_nome = PRODUTO_ARROZ
 	if quantidade <= 0:
-		quantidade = UNIDADES_FARDO_ARROZ if produto_nome == PRODUTO_ARROZ else UNIDADES_PADRAO
+		quantidade = _obter_unidades_do_produto(produto_nome)
 	mass = 1.2
 	_garantir_visual()
 	_garantir_colisao()
+
+
+func obter_unidades_do_produto(nome: String) -> int:
+	return _obter_unidades_do_produto(nome)
+
+
+func _obter_unidades_do_produto(nome: String) -> int:
+	var unidades_variant: Variant = UNIDADES_POR_PRODUTO.get(nome, null)
+	if typeof(unidades_variant) == TYPE_INT:
+		return int(unidades_variant)
+	return UNIDADES_PADRAO
 
 
 func _garantir_visual() -> void:

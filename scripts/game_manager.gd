@@ -15,7 +15,7 @@ const HORAS_POR_SEGUNDO: float = 0.06
 const TEMPO_AVISO: float = 4.0
 const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
-const DINHEIRO_INICIAL: float = 100.0
+const DINHEIRO_INICIAL: float = 350.0
 const MAX_PRATELEIRAS_TOTAL: int = 8
 const MAX_GELADEIRAS_TOTAL: int = 3
 const CUSTO_FIXO_BASE: float = 25.0
@@ -24,7 +24,7 @@ const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
 const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
 const PRECO_PADRAO_ARROZ: float = 4.5
 
-var dinheiro: float = 100.0
+var dinheiro: float = 350.0
 
 # Relógio / ciclo do dia.
 var dia_atual: int = 1

@@ -5,13 +5,69 @@ extends StaticBody3D
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
 const PrateleiraScript = preload("res://scripts/prateleira.gd")
 
+## Tabela oficial de atacado: custo do fardo, unidades por fardo, preço de
+## mercado/sugerido e limites de elasticidade (promoção, água e teto).
 const CATALOGO: Array[Dictionary] = [
-	{"nome": "Arroz 1kg", "custo": 100.0, "preco": 4.5, "mercado": 4.5, "unidades": 30, "categoria": "secos"},
-	{"nome": "Feijão 1kg", "custo": 24.0, "preco": 8.0, "mercado": 8.0, "unidades": 6, "categoria": "secos"},
-	{"nome": "Café 500g", "custo": 36.0, "preco": 12.0, "mercado": 12.0, "unidades": 6, "categoria": "secos"},
-	{"nome": "Óleo 900ml", "custo": 30.0, "preco": 10.0, "mercado": 10.0, "unidades": 6, "categoria": "secos"},
-	{"nome": "Leite 1L", "custo": 21.0, "preco": 7.0, "mercado": 7.0, "unidades": 6, "categoria": "frios"},
-	{"nome": "Refrigerante 2L", "custo": 27.0, "preco": 9.0, "mercado": 9.0, "unidades": 6, "categoria": "frios"},
+	{
+		"nome": "Arroz 1kg",
+		"custo": 100.0,
+		"preco": 4.5,
+		"mercado": 4.5,
+		"promo": 4.0,
+		"teto": 5.0,
+		"unidades": 30,
+		"categoria": "secos",
+	},
+	{
+		"nome": "Feijão 1kg",
+		"custo": 48.0,
+		"preco": 6.5,
+		"mercado": 6.5,
+		"promo": 5.75,
+		"teto": 7.25,
+		"unidades": 10,
+		"categoria": "secos",
+	},
+	{
+		"nome": "Café 500g",
+		"custo": 520.0,
+		"preco": 33.0,
+		"mercado": 33.0,
+		"promo": 30.0,
+		"teto": 36.0,
+		"unidades": 20,
+		"categoria": "secos",
+	},
+	{
+		"nome": "Óleo 900ml",
+		"custo": 182.0,
+		"preco": 11.5,
+		"mercado": 11.5,
+		"promo": 10.25,
+		"teto": 12.75,
+		"unidades": 20,
+		"categoria": "secos",
+	},
+	{
+		"nome": "Leite 1L",
+		"custo": 85.0,
+		"preco": 9.0,
+		"mercado": 9.0,
+		"promo": 8.0,
+		"teto": 10.0,
+		"unidades": 12,
+		"categoria": "frios",
+	},
+	{
+		"nome": "Refrigerante 2L",
+		"custo": 42.0,
+		"preco": 9.5,
+		"mercado": 9.5,
+		"promo": 8.5,
+		"teto": 10.5,
+		"unidades": 6,
+		"categoria": "frios",
+	},
 ]
 const UNIDADES_POR_CAIXA: int = 6
 const PASSO_PRECO: float = 0.25
@@ -263,8 +319,9 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	var custo: float = float(produto["custo"])
 	var preco_sugerido: float = float(produto["preco"])
 	var preco_mercado: float = float(produto.get("mercado", preco_sugerido))
+	var preco_promocao: float = float(produto.get("promo", preco_mercado))
+	var preco_teto: float = float(produto.get("teto", preco_mercado))
 	var unidades_embalagem: int = int(produto.get("unidades", UNIDADES_POR_CAIXA))
-	var rotulo_embalagem: String = "Fardo" if nome == PRODUTO_ARROZ_NOVO else "Caixa"
 
 	var bloco: VBoxContainer = VBoxContainer.new()
 	bloco.name = "Linha_" + nome
@@ -281,9 +338,14 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	linha_topo.add_child(textos)
 
 	var categoria: String = str(produto.get("categoria", "secos"))
-	var titulo_produto: String = "%s (%d un.) - %s: R$ %.2f" % [nome, unidades_embalagem, rotulo_embalagem, custo]
+	var titulo_produto: String = "%s (%d un.) - Fardo: R$ %.2f" % [nome, unidades_embalagem, custo]
 	textos.add_child(_criar_rotulo(titulo_produto, 21, Color(1.0, 1.0, 1.0)))
-	var detalhes: String = "Categoria: %s | Preço de mercado: R$ %.2f | Sugerido: R$ %.2f" % [categoria, preco_mercado, preco_sugerido]
+	var detalhes: String = "Categoria: %s | Mercado: R$ %.2f | Promoção: < R$ %.2f | Teto: R$ %.2f" % [
+		categoria,
+		preco_mercado,
+		preco_promocao,
+		preco_teto,
+	]
 	textos.add_child(_criar_rotulo(detalhes, 14, Color(0.75, 0.80, 0.88)))
 
 	var botao_menos: Button = Button.new()
@@ -319,7 +381,7 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	linha_pedido.add_theme_constant_override("separation", 8)
 	bloco.add_child(linha_pedido)
 
-	var rotulo_quantidade: String = "Fardos:" if nome == PRODUTO_ARROZ_NOVO else "Caixas:"
+	var rotulo_quantidade: String = "Fardos:"
 	linha_pedido.add_child(_criar_rotulo(rotulo_quantidade, 16, Color(0.85, 0.90, 1.0)))
 
 	var botao_qtd_menos: Button = Button.new()
@@ -583,8 +645,7 @@ func _atualizar_linha_pedido(nome: String) -> void:
 	if _labels_total_pedido.has(nome):
 		var label_total: Label = _labels_total_pedido[nome] as Label
 		if label_total != null:
-			var singular: String = "fardo" if nome == PRODUTO_ARROZ_NOVO else "caixa"
-			var sufixo: String = singular + "s" if quantidade > 1 else singular
+			var sufixo: String = "fardos" if quantidade > 1 else "fardo"
 			label_total.text = "%d %s = R$ %.2f" % [quantidade, sufixo, total]
 	if _botoes_menos_qtd.has(nome):
 		var botao_menos: Button = _botoes_menos_qtd[nome] as Button
@@ -605,7 +666,7 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 	var quantidade: int = _obter_quantidade_pedido(nome)
 	var total_pedido: float = custo_caixa * float(quantidade)
 	var saldo: float = float(gm.dinheiro)
-	var embalagem_pedido: String = "fardo(s)" if nome == PRODUTO_ARROZ_NOVO else "caixa(s)"
+	var embalagem_pedido: String = "fardo(s)"
 	if saldo + 0.001 < total_pedido:
 		_definir_status("Saldo insuficiente para comprar %d %s de %s (faltam R$ %.2f)." % [quantidade, embalagem_pedido, nome, total_pedido - saldo])
 		return
@@ -630,8 +691,7 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 	if agendado:
 		_definir_status("Pedido agendado! Será entregue às 08:00 do próximo dia.")
 	else:
-		var embalagem_status: String = "fardo(s)" if nome == PRODUTO_ARROZ_NOVO else "caixa(s)"
-		_definir_status("Pedido enviado! O caminhão está a caminho. (%d %s de %s)" % [quantidade, embalagem_status, nome])
+		_definir_status("Pedido enviado! O caminhão está a caminho. (%d fardo(s) de %s)" % [quantidade, nome])
 
 
 func _atualizar_botao_encerrar_dia() -> void:

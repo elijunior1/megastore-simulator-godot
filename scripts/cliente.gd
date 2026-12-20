@@ -25,13 +25,19 @@ const ITENS_POR_CAMADA_CESTA: int = 4
 const ESPACAMENTO_ITENS_CESTA: float = 0.078
 const ALTURA_CAMADA_CESTA: float = 0.055
 
-# Mecânica de reação/demanda do Arroz 1kg comparado ao preço de mercado.
-const PRODUTO_ARROZ: String = "Arroz 1kg"
-const PRECO_MERCADO_ARROZ: float = 4.5
-const LIMITE_PRECO_ALTO: float = 5.0
-const LIMITE_PRECO_PROMOCAO: float = 4.0
+# Faixas oficiais de reação/demanda por produto (promoção, mercado e teto).
+const FAIXAS_PRECO: Dictionary = {
+	"Arroz 1kg": {"promo": 4.0, "mercado": 4.5, "teto": 5.0},
+	"Feijão 1kg": {"promo": 5.75, "mercado": 6.5, "teto": 7.25},
+	"Café 500g": {"promo": 30.0, "mercado": 33.0, "teto": 36.0},
+	"Óleo 900ml": {"promo": 10.25, "mercado": 11.5, "teto": 12.75},
+	"Leite 1L": {"promo": 8.0, "mercado": 9.0, "teto": 10.0},
+	"Refrigerante 2L": {"promo": 8.5, "mercado": 9.5, "teto": 10.5},
+}
 const CHANCE_COMPRA_MEIO_CARO: float = 0.35
-const MAX_UNIDADES_ARROZ_CLIENTE: int = 5
+const MAX_UNIDADES_CLIENTE: int = 5
+const QUANTIDADE_MINIMA_PRECO_BOM: int = 2
+const QUANTIDADE_MAXIMA_PRECO_BOM: int = 4
 const TEMPO_REACAO: float = 2.5
 const REACAO_MUITO_CARO: String = "Muito caro!"
 const REACAO_MEIO_CARO: String = "Tá meio caro..."
@@ -334,8 +340,8 @@ func _processar_chegada_prateleira() -> void:
 	if espaco_cesta <= 0 or espaco_item <= 0:
 		_procurar_outro_produto_ou_caixa()
 		return
-	if nome_produto == PRODUTO_ARROZ:
-		_processar_compra_arroz(movel, indice_nivel, preco_produto)
+	if _tem_faixa_preco(nome_produto):
+		_processar_compra_com_reacao(movel, indice_nivel, nome_produto, preco_produto)
 		return
 	var quantidade_desejada: int = randi_range(1, LIMITE_POR_PRODUTO)
 	var pegos: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_desejada)
@@ -467,8 +473,8 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 		if _quantidade_produto_na_cesta(nome_produto) >= LIMITE_POR_PRODUTO:
 			_tratar_falha_compra_padrao()
 			return
-		if nome_produto == PRODUTO_ARROZ:
-			_processar_reacao_arroz_sem_nivel(movel, nome_produto, preco_produto)
+		if _tem_faixa_preco(nome_produto):
+			_processar_reacao_sem_nivel(movel, nome_produto, preco_produto)
 			return
 		_registrar_item(nome_produto, preco_produto)
 		_continuar_apos_compra_padrao()
@@ -476,75 +482,117 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 		_tratar_falha_compra_padrao()
 
 
-## Mecânica de reação/demanda para o nível que contém Arroz 1kg.
-func _processar_compra_arroz(movel: Variant, indice_nivel: int, preco: float) -> void:
+func _obter_faixa_preco(nome_produto: String) -> Dictionary:
+	var faixa_variant: Variant = FAIXAS_PRECO.get(nome_produto, null)
+	if typeof(faixa_variant) == TYPE_DICTIONARY:
+		return faixa_variant as Dictionary
+	return {}
+
+
+func _tem_faixa_preco(nome_produto: String) -> bool:
+	return not _obter_faixa_preco(nome_produto).is_empty()
+
+
+## Mecânica de reação/demanda para qualquer produto com faixa de preço configurada.
+func _processar_compra_com_reacao(movel: Variant, indice_nivel: int, nome_produto: String, preco: float) -> void:
 	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
-	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(PRODUTO_ARROZ)
+	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
 	if espaco_cesta <= 0 or espaco_item <= 0:
 		_procurar_outro_produto_ou_caixa()
 		return
-	if preco > LIMITE_PRECO_ALTO:
+	var faixa: Dictionary = _obter_faixa_preco(nome_produto)
+	if faixa.is_empty():
+		_processar_compra_padrao(movel, indice_nivel, nome_produto)
+		return
+	var promo: float = float(faixa.get("promo", 0.0))
+	var mercado: float = float(faixa.get("mercado", 0.0))
+	var teto: float = float(faixa.get("teto", mercado))
+	if preco > teto:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
 		return
-	if preco > PRECO_MERCADO_ARROZ and preco <= LIMITE_PRECO_ALTO:
+	if preco > mercado:
 		_mostrar_reacao(REACAO_MEIO_CARO, COR_REACAO_MEIO_CARO)
 		if randf() >= CHANCE_COMPRA_MEIO_CARO:
 			_rejeitar_compra_e_seguir(movel)
 			return
-		var pegos_meio_caro: int = _tentar_pegar_unidades_arroz(movel, indice_nivel, 1)
+		var pegos_meio_caro: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, 1)
 		if pegos_meio_caro > 0:
 			_continuar_apos_compra_padrao()
 		else:
 			_rejeitar_compra_e_seguir(movel)
 		return
-	if preco >= LIMITE_PRECO_PROMOCAO and preco <= PRECO_MERCADO_ARROZ:
+	if preco >= promo:
 		_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
-		var quantidade_alvo: int = randi_range(2, 3)
-		var pegos_preco_bom: int = _tentar_pegar_unidades_arroz(movel, indice_nivel, quantidade_alvo)
-		if pegos_preco_bom > 0:
+		var quantidade_bom: int = randi_range(QUANTIDADE_MINIMA_PRECO_BOM, QUANTIDADE_MAXIMA_PRECO_BOM)
+		var pegos_bom: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_bom)
+		if pegos_bom > 0:
 			_continuar_apos_compra_padrao()
 		else:
 			_rejeitar_compra_e_seguir(movel)
 		return
-	# Preço abaixo de R$ 4.00: promoção, tenta levar até 5 unidades de uma vez.
 	_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
-	var pegos_promocao: int = _tentar_pegar_unidades_arroz(movel, indice_nivel, MAX_UNIDADES_ARROZ_CLIENTE)
+	var pegos_promocao: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, MAX_UNIDADES_CLIENTE)
 	if pegos_promocao > 0:
 		_continuar_apos_compra_padrao()
 	else:
 		_rejeitar_compra_e_seguir(movel)
 
 
-func _processar_reacao_arroz_sem_nivel(movel: Variant, nome_produto: String, preco: float) -> void:
+func _processar_compra_padrao(movel: Variant, indice_nivel: int, nome_produto: String) -> void:
+	var quantidade_desejada: int = randi_range(1, LIMITE_POR_PRODUTO)
+	var pegos: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_desejada)
+	if pegos > 0:
+		_continuar_apos_compra_padrao()
+	else:
+		_rejeitar_compra_e_seguir(movel)
+
+
+func _processar_reacao_sem_nivel(movel: Variant, nome_produto: String, preco: float) -> void:
 	# Fallback para móveis sem consulta de nível: decide pela faixa do preço retornado.
 	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
 	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
 	if espaco_cesta <= 0 or espaco_item <= 0:
 		_procurar_outro_produto_ou_caixa()
 		return
-	if preco > LIMITE_PRECO_ALTO:
+	var faixa: Dictionary = _obter_faixa_preco(nome_produto)
+	var promo: float = float(faixa.get("promo", 0.0))
+	var mercado: float = float(faixa.get("mercado", 0.0))
+	var teto: float = float(faixa.get("teto", mercado))
+	if preco > teto:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
 		return
-	if preco > PRECO_MERCADO_ARROZ:
+	var quantidade_desejada: int = 0
+	if preco > mercado:
 		_mostrar_reacao(REACAO_MEIO_CARO, COR_REACAO_MEIO_CARO)
 		if randf() >= CHANCE_COMPRA_MEIO_CARO:
 			_rejeitar_compra_e_seguir(movel)
 			return
-		_registrar_item(nome_produto, preco)
-		_continuar_apos_compra_padrao()
-		return
-	if preco >= LIMITE_PRECO_PROMOCAO:
+		quantidade_desejada = 1
+	elif preco >= promo:
 		_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
+		quantidade_desejada = randi_range(QUANTIDADE_MINIMA_PRECO_BOM, QUANTIDADE_MAXIMA_PRECO_BOM)
 	else:
 		_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
-	_registrar_item(nome_produto, preco)
-	_continuar_apos_compra_padrao()
+		quantidade_desejada = MAX_UNIDADES_CLIENTE
+	var pegos: int = _registrar_unidades_sem_nivel(nome_produto, preco, quantidade_desejada)
+	if pegos > 0:
+		_continuar_apos_compra_padrao()
+	else:
+		_rejeitar_compra_e_seguir(movel)
 
 
-func _tentar_pegar_unidades_arroz(movel: Variant, indice_nivel: int, quantidade_maxima: int) -> int:
-	return _tentar_pegar_unidades(movel, indice_nivel, PRODUTO_ARROZ, quantidade_maxima)
+func _registrar_unidades_sem_nivel(nome_produto: String, preco: float, quantidade_desejada: int) -> int:
+	var pegos: int = 0
+	while pegos < quantidade_desejada:
+		if itens_cesta.size() >= CAPACIDADE_MAXIMA_CESTA:
+			break
+		if _quantidade_produto_na_cesta(nome_produto) >= LIMITE_POR_PRODUTO:
+			break
+		_registrar_item(nome_produto, preco)
+		pegos += 1
+	return pegos
 
 
 func _tentar_pegar_unidades(movel: Variant, indice_nivel: int, nome_produto: String, quantidade_desejada: int) -> int:
