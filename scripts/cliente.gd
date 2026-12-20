@@ -1,5 +1,5 @@
 extends CharacterBody3D
-## Cliente simples: pega de 1 a 3 produtos em prateleiras com estoque,
+## Cliente simples: pega produtos em prateleiras com estoque até encher a cesta,
 ## reage ao preço do Arroz 1kg, vai até o caixa, espera ser atendido e sai da loja.
 
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
@@ -17,7 +17,13 @@ const POSICAO_CESTA_LOCAL: Vector3 = Vector3(0.0, 0.76, -0.42)
 const COR_CESTA: Color = Color(0.78, 0.14, 0.12)
 const COR_CESTA_BORDA: Color = Color(0.90, 0.24, 0.19)
 const COR_CESTA_ALCA: Color = Color(0.55, 0.09, 0.08)
-const MAX_ITENS_CESTA: int = 5
+const CAPACIDADE_MAXIMA_CESTA: int = 20
+const LIMITE_POR_PRODUTO: int = 5
+const MAX_VISITAS_PRATELEIRAS: int = 5
+const MAX_ITENS_VISIVEIS_CESTA: int = 8
+const ITENS_POR_CAMADA_CESTA: int = 4
+const ESPACAMENTO_ITENS_CESTA: float = 0.078
+const ALTURA_CAMADA_CESTA: float = 0.055
 
 # Mecânica de reação/demanda do Arroz 1kg comparado ao preço de mercado.
 const PRODUTO_ARROZ: String = "Arroz 1kg"
@@ -53,7 +59,11 @@ const CORES = [
 static var _cache_materiais: Dictionary = {}
 
 var estado: int = Estado.PEGANDO_CESTINHA
-var itens: Array = []
+var itens_cesta: Array = []
+## Compatibilidade: o caixa registradora consulta a lista de itens da cesta.
+var itens: Array:
+	get:
+		return itens_cesta
 ## Forma de pagamento sorteada para este cliente: "Cartão" ou "Dinheiro".
 var forma_pagamento: String = "Cartão"
 
@@ -62,7 +72,7 @@ var _caixa = null
 var _suporte_cestinhas = null
 var _usando_corredor: bool = false
 var _tempo_sem_estoque: float = 0.0
-var _itens_desejados: int = 1
+var _visitas_prateleira: int = 0
 var _caminho_entrada: Array[Vector3] = []
 var _caminho_saida: Array[Vector3] = []
 var _cesta_obtida: bool = false
@@ -80,7 +90,6 @@ func _ready() -> void:
 	collision_layer = 2
 	collision_mask = 0
 	forma_pagamento = "Cartão" if randi() % 2 == 0 else "Dinheiro"
-	_itens_desejados = randi_range(1, 3)
 	_montar_corpo()
 	_montar_label_reacao()
 	_montar_colisao()
@@ -181,14 +190,52 @@ func _marcar_movel_recusado(movel: Variant) -> void:
 		_moveis_recusados.append(id_movel)
 
 
+func _quantidade_produto_na_cesta(nome_produto: String) -> int:
+	var quantidade: int = 0
+	for item in itens_cesta:
+		if item is Dictionary and str((item as Dictionary).get("nome", "")) == nome_produto:
+			quantidade += 1
+	return quantidade
+
+
+func _movel_tem_produto_elegivel(movel: Variant) -> bool:
+	if movel == null:
+		return false
+	var objeto: Object = movel as Object
+	if objeto == null:
+		return false
+	if not _movel_tem_estoque(movel):
+		return false
+	if not objeto.has_method("obter_indices_niveis_disponiveis"):
+		return true
+	var indices_variant: Variant = objeto.call("obter_indices_niveis_disponiveis")
+	if typeof(indices_variant) != TYPE_ARRAY:
+		return false
+	var indices: Array = indices_variant as Array
+	for indice_variant in indices:
+		var indice: int = int(indice_variant)
+		var nome_produto: String = ""
+		if objeto.has_method("obter_produto_no_nivel"):
+			nome_produto = str(objeto.call("obter_produto_no_nivel", indice))
+		if nome_produto.is_empty():
+			continue
+		if _quantidade_produto_na_cesta(nome_produto) < LIMITE_POR_PRODUTO:
+			return true
+	return false
+
+
 func _escolher_prateleira() -> bool:
+	if itens_cesta.size() >= CAPACIDADE_MAXIMA_CESTA:
+		_prateleira_alvo = null
+		return false
 	var disponiveis: Array = []
 	for grupo in ["prateleira", "geladeira"]:
 		for movel in get_tree().get_nodes_in_group(str(grupo)):
 			if _movel_esta_recusado(movel):
 				continue
-			if _movel_tem_estoque(movel):
-				disponiveis.append(movel)
+			if not _movel_tem_produto_elegivel(movel):
+				continue
+			disponiveis.append(movel)
 
 	if disponiveis.is_empty():
 		_prateleira_alvo = null
@@ -267,21 +314,32 @@ func _processar_chegada_prateleira() -> void:
 	if movel == null or not is_instance_valid(movel):
 		_tratar_falha_compra_padrao()
 		return
+	_visitas_prateleira += 1
+	if itens_cesta.size() >= CAPACIDADE_MAXIMA_CESTA:
+		_ir_para_caixa()
+		return
 	var info_nivel: Dictionary = _obter_info_nivel_disponivel(movel)
 	if info_nivel.is_empty():
-		_comprar_fallback_sem_nivel(movel)
+		var objeto: Object = movel as Object
+		if objeto != null and objeto.has_method("obter_indices_niveis_disponiveis"):
+			_procurar_outro_produto_ou_caixa()
+		else:
+			_comprar_fallback_sem_nivel(movel)
 		return
 	var indice_nivel: int = int(info_nivel.get("indice", -1))
 	var nome_produto: String = str(info_nivel.get("nome", ""))
 	var preco_produto: float = float(info_nivel.get("preco", 0.0))
+	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
+	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
+	if espaco_cesta <= 0 or espaco_item <= 0:
+		_procurar_outro_produto_ou_caixa()
+		return
 	if nome_produto == PRODUTO_ARROZ:
 		_processar_compra_arroz(movel, indice_nivel, preco_produto)
 		return
-	var resultado: Dictionary = _retirar_produto_do_nivel(movel, indice_nivel)
-	if bool(resultado.get("sucesso", false)):
-		var nome_resultado: String = str(resultado.get("nome", nome_produto))
-		var preco_resultado: float = float(resultado.get("preco", preco_produto))
-		_registrar_item(nome_resultado, preco_resultado)
+	var quantidade_desejada: int = randi_range(1, LIMITE_POR_PRODUTO)
+	var pegos: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_desejada)
+	if pegos > 0:
 		_continuar_apos_compra_padrao()
 	else:
 		_tratar_falha_compra_padrao()
@@ -289,6 +347,8 @@ func _processar_chegada_prateleira() -> void:
 
 func _obter_info_nivel_disponivel(movel: Variant) -> Dictionary:
 	if movel == null:
+		return {}
+	if itens_cesta.size() >= CAPACIDADE_MAXIMA_CESTA:
 		return {}
 	var objeto: Object = movel as Object
 	if objeto == null:
@@ -301,7 +361,20 @@ func _obter_info_nivel_disponivel(movel: Variant) -> Dictionary:
 	var indices: Array = indices_variant as Array
 	if indices.is_empty():
 		return {}
-	var indice_escolhido: int = int(indices[randi() % indices.size()])
+	var indices_elegiveis: Array[int] = []
+	for indice_variant in indices:
+		var indice_candidato: int = int(indice_variant)
+		var nome_candidato: String = ""
+		if objeto.has_method("obter_produto_no_nivel"):
+			nome_candidato = str(objeto.call("obter_produto_no_nivel", indice_candidato))
+		if nome_candidato.is_empty():
+			continue
+		if _quantidade_produto_na_cesta(nome_candidato) >= LIMITE_POR_PRODUTO:
+			continue
+		indices_elegiveis.append(indice_candidato)
+	if indices_elegiveis.is_empty():
+		return {}
+	var indice_escolhido: int = indices_elegiveis[randi() % indices_elegiveis.size()]
 	var nome_produto: String = ""
 	var preco: float = 0.0
 	var quantidade_nivel: int = 0
@@ -340,7 +413,7 @@ func _retirar_produto_do_nivel(movel: Variant, indice_nivel: int) -> Dictionary:
 
 
 func _registrar_item(nome_produto: String, preco: float) -> void:
-	itens.append({
+	itens_cesta.append({
 		"nome": nome_produto,
 		"preco": preco,
 	})
@@ -348,23 +421,28 @@ func _registrar_item(nome_produto: String, preco: float) -> void:
 
 
 func _continuar_apos_compra_padrao() -> void:
-	# Continua comprando até completar o total sorteado (1 a 3 itens).
-	if itens.size() >= _itens_desejados:
-		_ir_para_caixa()
-	elif not _escolher_prateleira():
-		# Acabou o estoque: vai ao caixa com o que já pegou.
-		if tem_itens():
-			_ir_para_caixa()
-		else:
-			_entrar_em_espera_sem_estoque()
+	# Continua comprando enquanto houver espaço na cesta, visitas e produtos elegíveis.
+	_procurar_outro_produto_ou_caixa()
 
 
 func _tratar_falha_compra_padrao() -> void:
-	if not _escolher_prateleira():
+	_procurar_outro_produto_ou_caixa()
+
+
+func _procurar_outro_produto_ou_caixa() -> void:
+	if itens_cesta.size() >= CAPACIDADE_MAXIMA_CESTA or _visitas_prateleira >= MAX_VISITAS_PRATELEIRAS:
 		if tem_itens():
 			_ir_para_caixa()
 		else:
 			_entrar_em_espera_sem_estoque()
+		return
+	if _escolher_prateleira():
+		estado = Estado.INDO_PRATELEIRA
+	elif tem_itens():
+		# Acabou o estoque ou não há mais produtos elegíveis: vai ao caixa com o que já pegou.
+		_ir_para_caixa()
+	else:
+		_entrar_em_espera_sem_estoque()
 
 
 func _comprar_fallback_sem_nivel(movel: Variant) -> void:
@@ -372,6 +450,9 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 	var objeto: Object = movel as Object
 	if objeto == null:
 		_tratar_falha_compra_padrao()
+		return
+	if itens_cesta.size() >= CAPACIDADE_MAXIMA_CESTA:
+		_ir_para_caixa()
 		return
 	var resultado_variant: Variant = null
 	if objeto.has_method("retirar_produto_aleatorio"):
@@ -383,6 +464,9 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 	if bool(resultado.get("sucesso", false)):
 		var nome_produto: String = str(resultado.get("nome", ""))
 		var preco_produto: float = float(resultado.get("preco", 0.0))
+		if _quantidade_produto_na_cesta(nome_produto) >= LIMITE_POR_PRODUTO:
+			_tratar_falha_compra_padrao()
+			return
 		if nome_produto == PRODUTO_ARROZ:
 			_processar_reacao_arroz_sem_nivel(movel, nome_produto, preco_produto)
 			return
@@ -394,6 +478,11 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 
 ## Mecânica de reação/demanda para o nível que contém Arroz 1kg.
 func _processar_compra_arroz(movel: Variant, indice_nivel: int, preco: float) -> void:
+	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
+	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(PRODUTO_ARROZ)
+	if espaco_cesta <= 0 or espaco_item <= 0:
+		_procurar_outro_produto_ou_caixa()
+		return
 	if preco > LIMITE_PRECO_ALTO:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
@@ -405,8 +494,7 @@ func _processar_compra_arroz(movel: Variant, indice_nivel: int, preco: float) ->
 			return
 		var pegos_meio_caro: int = _tentar_pegar_unidades_arroz(movel, indice_nivel, 1)
 		if pegos_meio_caro > 0:
-			_itens_desejados = maxi(_itens_desejados, itens.size())
-			_ir_para_caixa()
+			_continuar_apos_compra_padrao()
 		else:
 			_rejeitar_compra_e_seguir(movel)
 		return
@@ -415,8 +503,7 @@ func _processar_compra_arroz(movel: Variant, indice_nivel: int, preco: float) ->
 		var quantidade_alvo: int = randi_range(2, 3)
 		var pegos_preco_bom: int = _tentar_pegar_unidades_arroz(movel, indice_nivel, quantidade_alvo)
 		if pegos_preco_bom > 0:
-			_itens_desejados = maxi(_itens_desejados, itens.size())
-			_ir_para_caixa()
+			_continuar_apos_compra_padrao()
 		else:
 			_rejeitar_compra_e_seguir(movel)
 		return
@@ -424,14 +511,18 @@ func _processar_compra_arroz(movel: Variant, indice_nivel: int, preco: float) ->
 	_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
 	var pegos_promocao: int = _tentar_pegar_unidades_arroz(movel, indice_nivel, MAX_UNIDADES_ARROZ_CLIENTE)
 	if pegos_promocao > 0:
-		_itens_desejados = maxi(_itens_desejados, itens.size())
-		_ir_para_caixa()
+		_continuar_apos_compra_padrao()
 	else:
 		_rejeitar_compra_e_seguir(movel)
 
 
 func _processar_reacao_arroz_sem_nivel(movel: Variant, nome_produto: String, preco: float) -> void:
 	# Fallback para móveis sem consulta de nível: decide pela faixa do preço retornado.
+	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
+	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
+	if espaco_cesta <= 0 or espaco_item <= 0:
+		_procurar_outro_produto_ou_caixa()
+		return
 	if preco > LIMITE_PRECO_ALTO:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
@@ -442,26 +533,31 @@ func _processar_reacao_arroz_sem_nivel(movel: Variant, nome_produto: String, pre
 			_rejeitar_compra_e_seguir(movel)
 			return
 		_registrar_item(nome_produto, preco)
-		_itens_desejados = maxi(_itens_desejados, itens.size())
-		_ir_para_caixa()
+		_continuar_apos_compra_padrao()
 		return
 	if preco >= LIMITE_PRECO_PROMOCAO:
 		_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
 	else:
 		_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
 	_registrar_item(nome_produto, preco)
-	_itens_desejados = maxi(_itens_desejados, itens.size())
-	_ir_para_caixa()
+	_continuar_apos_compra_padrao()
 
 
 func _tentar_pegar_unidades_arroz(movel: Variant, indice_nivel: int, quantidade_maxima: int) -> int:
-	var ja_no_carrinho: int = 0
-	for item in itens:
-		if item is Dictionary and str((item as Dictionary).get("nome", "")) == PRODUTO_ARROZ:
-			ja_no_carrinho += 1
-	var limite_cliente: int = MAX_UNIDADES_ARROZ_CLIENTE - ja_no_carrinho
-	var espaco_cesta: int = MAX_ITENS_CESTA - itens.size()
-	var limite: int = mini(quantidade_maxima, mini(limite_cliente, espaco_cesta))
+	return _tentar_pegar_unidades(movel, indice_nivel, PRODUTO_ARROZ, quantidade_maxima)
+
+
+func _tentar_pegar_unidades(movel: Variant, indice_nivel: int, nome_produto: String, quantidade_desejada: int) -> int:
+	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
+	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
+	if espaco_cesta <= 0 or espaco_item <= 0:
+		return 0
+	var estoque_nivel: int = 0
+	if movel != null:
+		var objeto: Object = movel as Object
+		if objeto != null and objeto.has_method("obter_quantidade_no_nivel"):
+			estoque_nivel = int(objeto.call("obter_quantidade_no_nivel", indice_nivel))
+	var limite: int = mini(quantidade_desejada, mini(estoque_nivel, mini(espaco_item, espaco_cesta)))
 	if limite <= 0:
 		return 0
 	var pegos: int = 0
@@ -469,9 +565,9 @@ func _tentar_pegar_unidades_arroz(movel: Variant, indice_nivel: int, quantidade_
 		var resultado: Dictionary = _retirar_produto_do_nivel(movel, indice_nivel)
 		if not bool(resultado.get("sucesso", false)):
 			break
-		var nome_resultado: String = str(resultado.get("nome", PRODUTO_ARROZ))
+		var nome_resultado: String = str(resultado.get("nome", nome_produto))
 		var preco_resultado: float = float(resultado.get("preco", 0.0))
-		if nome_resultado != PRODUTO_ARROZ:
+		if nome_resultado != nome_produto:
 			break
 		_registrar_item(nome_resultado, preco_resultado)
 		pegos += 1
@@ -480,11 +576,7 @@ func _tentar_pegar_unidades_arroz(movel: Variant, indice_nivel: int, quantidade_
 
 func _rejeitar_compra_e_seguir(movel: Variant) -> void:
 	_marcar_movel_recusado(movel)
-	if not _escolher_prateleira():
-		if tem_itens():
-			_ir_para_caixa()
-		else:
-			_entrar_em_espera_sem_estoque()
+	_procurar_outro_produto_ou_caixa()
 
 
 func _ir_para_caixa() -> void:
@@ -562,12 +654,12 @@ func _processar_saindo(delta: float) -> void:
 
 
 func tem_itens() -> bool:
-	return not itens.is_empty()
+	return not itens_cesta.is_empty()
 
 
 func valor_total() -> float:
 	var total: float = 0.0
-	for item in itens:
+	for item in itens_cesta:
 		total += float(item.get("preco", 0.0))
 	return total
 
@@ -582,7 +674,7 @@ func iniciar_saida() -> void:
 		_caixa.remover_da_fila(self)
 	_caixa = null
 	_prateleira_alvo = null
-	itens.clear()
+	itens_cesta.clear()
 	_caminho_saida.clear()
 	# Com cestinha emprestada, volta ao suporte ao lado da porta antes de sair.
 	if _cesta_obtida:
@@ -719,13 +811,16 @@ func _adicionar_item_cesta(nome: String) -> void:
 	if not _cesta_obtida or _produtos_cesta == null:
 		return
 	var indice: int = _produtos_cesta.get_child_count()
-	if indice >= MAX_ITENS_CESTA:
+	if indice >= MAX_ITENS_VISIVEIS_CESTA:
 		return
 	var mini: Node3D = _criar_mini_produto(nome)
 	mini.name = "ItemCesta%d" % (indice + 1)
-	var espacamento: float = 0.095 if MAX_ITENS_CESTA <= 3 else 0.060
-	var x_inicial: float = -espacamento * float(MAX_ITENS_CESTA - 1) * 0.5
-	mini.position = Vector3(x_inicial + float(indice) * espacamento, 0.0, 0.0)
+	var camada: int = int(indice / ITENS_POR_CAMADA_CESTA)
+	var posicao_camada: int = indice % ITENS_POR_CAMADA_CESTA
+	var x_inicial: float = -ESPACAMENTO_ITENS_CESTA * float(ITENS_POR_CAMADA_CESTA - 1) * 0.5
+	var posicao_x: float = x_inicial + float(posicao_camada) * ESPACAMENTO_ITENS_CESTA
+	var posicao_y: float = float(camada) * ALTURA_CAMADA_CESTA
+	mini.position = Vector3(posicao_x, posicao_y, 0.0)
 	mini.rotation = Vector3(0.0, PI, 0.0)
 	_produtos_cesta.add_child(mini)
 
