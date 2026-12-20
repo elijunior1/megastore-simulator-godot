@@ -47,6 +47,8 @@ var zona_descarga: Node3D = null
 var computador: Node = null
 ## Pedidos aguardando descarga; cada item tem produto_nome, categoria e quantidade_por_caixa.
 var fila_pedidos: Array[Dictionary] = []
+## Pedidos feitos após as 22:00, aguardando a entrega da manhã seguinte.
+var fila_proximo_dia: Array[Dictionary] = []
 var estado: int = Estado.OCULTO
 
 var _fase: int = 0
@@ -91,14 +93,81 @@ func _resolver_posicoes_zona() -> void:
 
 
 ## Enfileira várias caixas de um mesmo pedido. Chamado pelo computador.
-func enfileirar_caixas(produto_nome: String, categoria: String, quantidade_caixas: int, quantidade_por_caixa: int) -> void:
+## Retorna true quando o pedido foi agendado para a manhã seguinte.
+func adicionar_pedido(produto_nome: String, categoria: String, quantidade_caixas: int, quantidade_por_caixa: int) -> bool:
+	var agendado: bool = _expediente_encerrado()
 	for _i in range(maxi(quantidade_caixas, 0)):
 		var item: Dictionary = {
 			"produto_nome": produto_nome,
 			"categoria": categoria,
 			"quantidade_por_caixa": quantidade_por_caixa,
 		}
+		if agendado:
+			fila_proximo_dia.append(item)
+		else:
+			fila_pedidos.append(item)
+	if agendado:
+		var gm: Node = _obter_game_manager()
+		if gm != null and gm.has_method("salvar_jogo"):
+			gm.call("salvar_jogo")
+	return agendado
+
+
+## Compatibilidade com chamadas antigas.
+func enfileirar_caixas(produto_nome: String, categoria: String, quantidade_caixas: int, quantidade_por_caixa: int) -> void:
+	adicionar_pedido(produto_nome, categoria, quantidade_caixas, quantidade_por_caixa)
+
+
+func _obter_game_manager() -> Node:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group("game_manager")
+
+
+func _expediente_encerrado() -> bool:
+	var gm: Node = _obter_game_manager()
+	if gm == null:
+		return false
+	var valor: Variant = gm.get("expediente_encerrado")
+	if typeof(valor) == TYPE_BOOL:
+		return bool(valor)
+	return false
+
+
+func liberar_entregas_proximo_dia() -> void:
+	if fila_proximo_dia.is_empty():
+		return
+	for item in fila_proximo_dia:
 		fila_pedidos.append(item)
+	fila_proximo_dia.clear()
+	if estado == Estado.OCULTO and not fila_pedidos.is_empty():
+		_iniciar_chegada()
+
+
+func obter_fila_proximo_dia_para_save() -> Array:
+	var copia: Array = []
+	for item in fila_proximo_dia:
+		copia.append(item.duplicate(true))
+	return copia
+
+
+func restaurar_fila_proximo_dia(dados: Array) -> void:
+	fila_proximo_dia.clear()
+	for item_variant in dados:
+		if typeof(item_variant) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = item_variant as Dictionary
+		var produto_nome: String = str(item.get("produto_nome", ""))
+		if produto_nome.is_empty():
+			continue
+		if produto_nome == "Arroz 5kg":
+			produto_nome = "Arroz 1kg"
+		var unidades_padrao: int = 30 if produto_nome == "Arroz 1kg" else 6
+		fila_proximo_dia.append({
+			"produto_nome": produto_nome,
+			"categoria": str(item.get("categoria", "secos")),
+			"quantidade_por_caixa": int(item.get("quantidade_por_caixa", unidades_padrao)),
+		})
 
 
 func obter_nome_estado() -> String:

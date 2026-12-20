@@ -121,7 +121,7 @@ func _ready() -> void:
 	_criar_interface(_jogador)
 	_criar_timer_clientes()
 	_game_manager.bloqueio_solicitado.connect(_ao_solicitar_bloqueio)
-	_game_manager.expediente_encerrado.connect(_ao_encerrar_expediente)
+	_game_manager.expediente_finalizado.connect(_ao_encerrar_expediente)
 	_game_manager.dia_iniciado.connect(_ao_iniciar_dia)
 	if bool(_game_manager.expediente_aberto):
 		_spawnar_cliente()
@@ -645,6 +645,11 @@ func _aplicar_dados_salvos() -> void:
 	_restaurar_estoque_grupo("prateleira", _game_manager.estoques_salvos)
 	_restaurar_estoque_grupo("geladeira", _game_manager.estoques_geladeiras_salvos)
 
+	var caminhao: Node = get_tree().get_first_node_in_group("caminhao_entrega")
+	if caminhao != null and caminhao.has_method("restaurar_fila_proximo_dia"):
+		var fila_salva: Array = _game_manager.fila_proximo_dia_salva as Array
+		caminhao.restaurar_fila_proximo_dia(fila_salva)
+
 
 func _restaurar_estoque_grupo(grupo: String, estoques: Array) -> void:
 	var moveis: Array = get_tree().get_nodes_in_group(grupo)
@@ -755,7 +760,7 @@ func _criar_interface(jogador) -> void:
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  F9: reiniciar save  |  ESC: liberar mouse"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  N: encerrar dia (após 22:00)  |  F9: reiniciar save  |  ESC: liberar mouse"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -780,6 +785,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if tecla == KEY_F9:
 		_reiniciar_save()
 		get_viewport().set_input_as_handled()
+		return
+	if tecla == KEY_N:
+		if not _jogador_esta_bloqueado():
+			if _game_manager != null and _game_manager.has_method("solicitar_fechamento_dia"):
+				_game_manager.solicitar_fechamento_dia()
+			get_viewport().set_input_as_handled()
+
+
+func _jogador_esta_bloqueado() -> bool:
+	if _jogador == null or not is_instance_valid(_jogador):
+		return false
+	var bloqueado_variant: Variant = _jogador.get("bloqueado")
+	if typeof(bloqueado_variant) == TYPE_BOOL:
+		return bool(bloqueado_variant)
+	return false
 
 
 func _reiniciar_save() -> void:
@@ -839,6 +859,15 @@ func _ao_alterar_dinheiro(novo_valor: float) -> void:
 
 func _ao_atualizar_tempo(texto: String, fechado: bool) -> void:
 	if _label_tempo == null:
+		return
+	var encerrado: bool = false
+	if _game_manager != null and is_instance_valid(_game_manager):
+		var encerrado_variant: Variant = _game_manager.get("expediente_encerrado")
+		if typeof(encerrado_variant) == TYPE_BOOL:
+			encerrado = bool(encerrado_variant)
+	if encerrado:
+		_label_tempo.text = "22:00 (Fechado) — Pressione [N] ou use o PC para Encerrar o Dia"
+		_label_tempo.add_theme_color_override("font_color", Color(1.0, 0.72, 0.25))
 		return
 	_label_tempo.text = texto
 	if fechado:

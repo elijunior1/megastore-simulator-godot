@@ -3,15 +3,16 @@ extends Node
 
 signal dinheiro_alterado(novo_valor: float)
 signal tempo_atualizado(texto: String, fechado: bool)
-signal expediente_encerrado
+signal expediente_finalizado
 signal resumo_dia_exibido(dados: Dictionary)
 signal dia_iniciado(dia: int)
 signal bloqueio_solicitado(bloqueado: bool)
 
 const HORA_INICIO: float = 8.0
-const HORA_FIM: float = 21.0
-## 0.06 hora do jogo por segundo real: 13 horas de expediente duram ~217 segundos (~3min30s).
+const HORA_FECHAMENTO: float = 22.0
+## 0.06 hora do jogo por segundo real: 14 horas de expediente duram ~233 segundos (~3min53s).
 const HORAS_POR_SEGUNDO: float = 0.06
+const TEMPO_AVISO: float = 4.0
 const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
 const DINHEIRO_INICIAL: float = 100.0
@@ -29,6 +30,7 @@ var dinheiro: float = 100.0
 var dia_atual: int = 1
 var hora_atual: float = 8.0
 var expediente_aberto: bool = true
+var expediente_encerrado: bool = false
 
 # Estatísticas do dia atual.
 var receita_dia: float = 0.0
@@ -44,6 +46,7 @@ var prateleiras_compradas_salvas: int = 0
 var estoques_salvos: Array = []
 var geladeiras_compradas_salvas: int = 0
 var estoques_geladeiras_salvos: Array = []
+var fila_proximo_dia_salva: Array = []
 
 var _resumo_aberto: bool = false
 var _fim_do_dia_processado: bool = false
@@ -52,31 +55,42 @@ var _ultimo_tempo_emitido: String = ""
 
 var _canvas_resumo: CanvasLayer = null
 var _label_resumo: Label = null
+var _canvas_aviso: CanvasLayer = null
+var _label_aviso: Label = null
+var _tempo_aviso: float = 0.0
 
 
 func _ready() -> void:
 	add_to_group("game_manager")
 	_montar_interface_resumo()
+	_montar_interface_aviso()
 	if FileAccess.file_exists(CAMINHO_SAVE):
 		carregar_jogo()
 	_emitir_tempo(true)
 
 
 func _process(delta: float) -> void:
+	if _tempo_aviso > 0.0:
+		_tempo_aviso -= delta
+		if _tempo_aviso <= 0.0:
+			_tempo_aviso = 0.0
+			if _canvas_aviso != null:
+				_canvas_aviso.visible = false
+
 	if _resumo_aberto:
 		return
 
 	if expediente_aberto:
-		hora_atual = minf(hora_atual + delta * HORAS_POR_SEGUNDO, HORA_FIM)
-		_emitir_tempo(false)
-		if hora_atual >= HORA_FIM:
+		hora_atual = minf(hora_atual + delta * HORAS_POR_SEGUNDO, HORA_FECHAMENTO)
+		if hora_atual >= HORA_FECHAMENTO:
+			hora_atual = HORA_FECHAMENTO
 			expediente_aberto = false
+			expediente_encerrado = true
 			_fim_do_dia_processado = false
 			_emitir_tempo(true)
-			expediente_encerrado.emit()
-	else:
-		if not _fim_do_dia_processado and _nao_ha_clientes_na_loja():
-			_encerrar_dia()
+			expediente_finalizado.emit()
+		else:
+			_emitir_tempo(false)
 
 	_tempo_autosave += delta
 	if _tempo_autosave >= INTERVALO_AUTOSAVE:
@@ -116,6 +130,18 @@ func obter_texto_tempo() -> String:
 	return texto
 
 
+func solicitar_fechamento_dia() -> void:
+	if not expediente_encerrado:
+		_mostrar_aviso("A loja ainda está aberta. O expediente encerra às 22:00.")
+		return
+	if _resumo_aberto:
+		return
+	if not _nao_ha_clientes_na_loja():
+		_mostrar_aviso("Atenda os clientes restantes antes de encerrar o dia!")
+		return
+	_encerrar_dia()
+
+
 func iniciar_proximo_dia() -> void:
 	if not _resumo_aberto:
 		return
@@ -130,8 +156,15 @@ func iniciar_proximo_dia() -> void:
 	gastos_dia = 0.0
 	clientes_atendidos_dia = 0
 	expediente_aberto = true
+	expediente_encerrado = false
 	_fim_do_dia_processado = false
 	_tempo_autosave = 0.0
+
+	if is_inside_tree():
+		var caminhao: Node = get_tree().get_first_node_in_group("caminhao_entrega")
+		if caminhao != null and caminhao.has_method("liberar_entregas_proximo_dia"):
+			caminhao.liberar_entregas_proximo_dia()
+			fila_proximo_dia_salva.clear()
 
 	_emitir_tempo(true)
 	salvar_jogo()
@@ -158,6 +191,8 @@ func salvar_jogo() -> bool:
 
 	var estoque_prateleiras: Array = []
 	var estoque_geladeiras: Array = []
+	var fila_proximo_dia: Array = []
+	var caminhao: Node = null
 	if is_inside_tree():
 		for prateleira in get_tree().get_nodes_in_group("prateleira"):
 			if prateleira.has_method("obter_estado_salvamento"):
@@ -165,11 +200,20 @@ func salvar_jogo() -> bool:
 		for geladeira in get_tree().get_nodes_in_group("geladeira"):
 			if geladeira.has_method("obter_estado_salvamento"):
 				estoque_geladeiras.append(geladeira.obter_estado_salvamento())
+		caminhao = get_tree().get_first_node_in_group("caminhao_entrega")
+	if caminhao != null and caminhao.has_method("obter_fila_proximo_dia_para_save"):
+		var fila_variant: Variant = caminhao.call("obter_fila_proximo_dia_para_save")
+		if typeof(fila_variant) == TYPE_ARRAY:
+			fila_proximo_dia = (fila_variant as Array).duplicate(true)
+	else:
+		fila_proximo_dia = fila_proximo_dia_salva.duplicate(true)
+	fila_proximo_dia_salva = fila_proximo_dia.duplicate(true)
 
 	var dados: Dictionary = {
 		"dinheiro": dinheiro,
 		"dia_atual": dia_atual,
 		"hora_atual": hora_atual,
+		"expediente_encerrado": expediente_encerrado,
 		"receita_dia": receita_dia,
 		"gastos_dia": gastos_dia,
 		"clientes_atendidos_dia": clientes_atendidos_dia,
@@ -179,6 +223,7 @@ func salvar_jogo() -> bool:
 		"geladeiras_compradas": clampi(geladeiras_compradas, 0, MAX_GELADEIRAS_TOTAL),
 		"estoque_geladeiras": estoque_geladeiras,
 		"operador_contratado": operador_contratado,
+		"fila_proximo_dia": fila_proximo_dia,
 	}
 
 	var arquivo: FileAccess = FileAccess.open(CAMINHO_SAVE, FileAccess.WRITE)
@@ -207,7 +252,12 @@ func carregar_jogo() -> bool:
 
 	dinheiro = float(dados.get("dinheiro", DINHEIRO_INICIAL))
 	dia_atual = maxi(int(dados.get("dia_atual", 1)), 1)
-	hora_atual = clampf(float(dados.get("hora_atual", HORA_INICIO)), HORA_INICIO, HORA_FIM)
+	hora_atual = clampf(float(dados.get("hora_atual", HORA_INICIO)), HORA_INICIO, HORA_FECHAMENTO)
+	expediente_encerrado = bool(dados.get("expediente_encerrado", false)) or hora_atual >= HORA_FECHAMENTO
+	if hora_atual >= HORA_FECHAMENTO:
+		hora_atual = HORA_FECHAMENTO
+	if expediente_encerrado and hora_atual < HORA_FECHAMENTO:
+		hora_atual = HORA_FECHAMENTO
 	receita_dia = maxf(float(dados.get("receita_dia", 0.0)), 0.0)
 	gastos_dia = maxf(float(dados.get("gastos_dia", 0.0)), 0.0)
 	clientes_atendidos_dia = maxi(int(dados.get("clientes_atendidos_dia", 0)), 0)
@@ -247,10 +297,32 @@ func carregar_jogo() -> bool:
 	operador_contratado = bool(dados.get("operador_contratado", false))
 	custo_fixo_dia = CUSTO_FIXO_BASE + (CUSTO_FIXO_OPERADOR if operador_contratado else 0.0)
 
-	expediente_aberto = hora_atual < HORA_FIM
+	fila_proximo_dia_salva = []
+	var fila_bruta: Variant = dados.get("fila_proximo_dia", [])
+	if typeof(fila_bruta) == TYPE_ARRAY:
+		for item_variant in (fila_bruta as Array):
+			if typeof(item_variant) != TYPE_DICTIONARY:
+				continue
+			var item: Dictionary = item_variant as Dictionary
+			var produto_nome: String = str(item.get("produto_nome", ""))
+			if produto_nome.is_empty():
+				continue
+			if produto_nome == PRODUTO_ARROZ_ANTIGO:
+				produto_nome = PRODUTO_ARROZ_NOVO
+			var unidades_padrao: int = 30 if produto_nome == PRODUTO_ARROZ_NOVO else 6
+			fila_proximo_dia_salva.append({
+				"produto_nome": produto_nome,
+				"categoria": str(item.get("categoria", "secos")),
+				"quantidade_por_caixa": int(item.get("quantidade_por_caixa", unidades_padrao)),
+			})
+
+	expediente_aberto = not expediente_encerrado
 	_fim_do_dia_processado = false
 	_resumo_aberto = false
 	_tempo_autosave = 0.0
+	_tempo_aviso = 0.0
+	if _canvas_aviso != null:
+		_canvas_aviso.visible = false
 	save_carregado = true
 	dinheiro_alterado.emit(dinheiro)
 	return true
@@ -310,6 +382,7 @@ func reiniciar_save() -> void:
 	operador_contratado = false
 	custo_fixo_dia = CUSTO_FIXO_BASE
 	expediente_aberto = true
+	expediente_encerrado = false
 	_fim_do_dia_processado = false
 	_resumo_aberto = false
 	save_carregado = false
@@ -318,6 +391,10 @@ func reiniciar_save() -> void:
 	estoques_salvos = []
 	geladeiras_compradas_salvas = 0
 	estoques_geladeiras_salvos = []
+	fila_proximo_dia_salva = []
+	_tempo_aviso = 0.0
+	if _canvas_aviso != null:
+		_canvas_aviso.visible = false
 	_ultimo_tempo_emitido = ""
 
 
@@ -328,9 +405,22 @@ func _nao_ha_clientes_na_loja() -> bool:
 	return true
 
 
+func _mostrar_aviso(texto: String) -> void:
+	if _label_aviso != null:
+		_label_aviso.text = texto
+	if _canvas_aviso != null:
+		_canvas_aviso.visible = true
+	_tempo_aviso = TEMPO_AVISO
+
+
 func _encerrar_dia() -> void:
+	if _resumo_aberto:
+		return
 	_fim_do_dia_processado = true
 	_resumo_aberto = true
+	if _canvas_aviso != null:
+		_canvas_aviso.visible = false
+	_tempo_aviso = 0.0
 
 	# Custo fixo do dia (energia/aluguel).
 	dinheiro -= custo_fixo_dia
@@ -366,6 +456,32 @@ func _emitir_tempo(forcar: bool) -> void:
 	if forcar or texto != _ultimo_tempo_emitido:
 		_ultimo_tempo_emitido = texto
 		tempo_atualizado.emit(texto, not expediente_aberto)
+
+
+func _montar_interface_aviso() -> void:
+	_canvas_aviso = CanvasLayer.new()
+	_canvas_aviso.name = "InterfaceAviso"
+	_canvas_aviso.layer = 25
+	_canvas_aviso.visible = false
+	add_child(_canvas_aviso)
+
+	_label_aviso = Label.new()
+	_label_aviso.name = "Aviso"
+	_label_aviso.text = ""
+	_label_aviso.anchor_left = 0.5
+	_label_aviso.anchor_right = 0.5
+	_label_aviso.offset_left = -380.0
+	_label_aviso.offset_right = 380.0
+	_label_aviso.offset_top = 86.0
+	_label_aviso.offset_bottom = 134.0
+	_label_aviso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_aviso.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label_aviso.add_theme_font_size_override("font_size", 22)
+	_label_aviso.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
+	_label_aviso.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	_label_aviso.add_theme_constant_override("outline_size", 6)
+	_label_aviso.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_canvas_aviso.add_child(_label_aviso)
 
 
 func _montar_interface_resumo() -> void:

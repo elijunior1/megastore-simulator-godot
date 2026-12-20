@@ -76,6 +76,7 @@ var _label_geladeiras: Label
 var _botao_geladeira: Button
 var _label_operador: Label
 var _botao_operador: Button
+var _botao_encerrar_dia: Button
 
 
 func _ready() -> void:
@@ -90,6 +91,13 @@ func _ready() -> void:
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
 	_atualizar_funcionarios_ui()
+	_atualizar_botao_encerrar_dia()
+
+
+func _process(_delta: float) -> void:
+	if not _aberto:
+		return
+	_atualizar_botao_encerrar_dia()
 
 
 func _garantir_estrutura() -> void:
@@ -220,13 +228,26 @@ func _montar_interface() -> void:
 	_label_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	coluna.add_child(_label_status)
 
+	var linha_botoes: HBoxContainer = HBoxContainer.new()
+	linha_botoes.name = "LinhaBotoes"
+	linha_botoes.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha_botoes.add_theme_constant_override("separation", 12)
+	coluna.add_child(linha_botoes)
+
+	_botao_encerrar_dia = Button.new()
+	_botao_encerrar_dia.name = "BotaoEncerrarDia"
+	_botao_encerrar_dia.text = "Encerrar o Dia (Ir para Amanhã)"
+	_botao_encerrar_dia.custom_minimum_size = Vector2(340.0, 44.0)
+	_botao_encerrar_dia.disabled = true
+	_botao_encerrar_dia.pressed.connect(_solicitar_encerramento_dia)
+	linha_botoes.add_child(_botao_encerrar_dia)
+
 	var botao_fechar: Button = Button.new()
 	botao_fechar.name = "BotaoFechar"
 	botao_fechar.text = "Fechar [ESC]"
 	botao_fechar.custom_minimum_size = Vector2(200.0, 44.0)
-	botao_fechar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	botao_fechar.pressed.connect(fechar_sistema)
-	coluna.add_child(botao_fechar)
+	linha_botoes.add_child(botao_fechar)
 
 
 func _criar_rotulo(texto: String, tamanho_fonte: int, cor: Color) -> Label:
@@ -442,6 +463,7 @@ func abrir_sistema(player_ref: Node) -> void:
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
 	_atualizar_funcionarios_ui()
+	_atualizar_botao_encerrar_dia()
 	_definir_status("Encomende caixas, ajuste preços, compre móveis ou contrate um operador de caixa.")
 	if _canvas != null:
 		_canvas.visible = true
@@ -589,16 +611,48 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 		return
 
 	var caminhao: Node = _obter_caminhao()
-	if caminhao == null or not caminhao.has_method("enfileirar_caixas"):
+	if caminhao == null or (not caminhao.has_method("adicionar_pedido") and not caminhao.has_method("enfileirar_caixas")):
 		_definir_status("Caminhão de entrega indisponível no momento.")
 		return
 
 	gm.adicionar_dinheiro(-total_pedido)
-	caminhao.enfileirar_caixas(nome, _categoria_do_produto(nome), quantidade, _obter_unidades_produto(nome))
+	var agendado: bool = false
+	if caminhao.has_method("adicionar_pedido"):
+		var pedido_agendado: Variant = caminhao.call("adicionar_pedido", nome, _categoria_do_produto(nome), quantidade, _obter_unidades_produto(nome))
+		agendado = bool(pedido_agendado)
+	else:
+		caminhao.enfileirar_caixas(nome, _categoria_do_produto(nome), quantidade, _obter_unidades_produto(nome))
+		var encerrado_variant: Variant = gm.get("expediente_encerrado")
+		if typeof(encerrado_variant) == TYPE_BOOL:
+			agendado = bool(encerrado_variant)
 	_definir_quantidade_pedido(nome, 1)
 	_atualizar_saldo()
-	var embalagem_status: String = "fardo(s)" if nome == PRODUTO_ARROZ_NOVO else "caixa(s)"
-	_definir_status("Pedido enviado! O caminhão está a caminho. (%d %s de %s)" % [quantidade, embalagem_status, nome])
+	if agendado:
+		_definir_status("Pedido agendado! Será entregue às 08:00 do próximo dia.")
+	else:
+		var embalagem_status: String = "fardo(s)" if nome == PRODUTO_ARROZ_NOVO else "caixa(s)"
+		_definir_status("Pedido enviado! O caminhão está a caminho. (%d %s de %s)" % [quantidade, embalagem_status, nome])
+
+
+func _atualizar_botao_encerrar_dia() -> void:
+	if _botao_encerrar_dia == null:
+		return
+	var encerrado: bool = false
+	var gm: Node = _obter_game_manager()
+	if gm != null:
+		var encerrado_variant: Variant = gm.get("expediente_encerrado")
+		if typeof(encerrado_variant) == TYPE_BOOL:
+			encerrado = bool(encerrado_variant)
+	_botao_encerrar_dia.disabled = not encerrado
+
+
+func _solicitar_encerramento_dia() -> void:
+	var gm: Node = _obter_game_manager()
+	if gm == null or not gm.has_method("solicitar_fechamento_dia"):
+		_definir_status("Sistema de economia indisponível.")
+		return
+	gm.call("solicitar_fechamento_dia")
+	_atualizar_botao_encerrar_dia()
 
 
 func _obter_caminhao() -> Node:
