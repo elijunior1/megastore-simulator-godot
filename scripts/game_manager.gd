@@ -19,6 +19,9 @@ const MAX_PRATELEIRAS_TOTAL: int = 8
 const MAX_GELADEIRAS_TOTAL: int = 3
 const CUSTO_FIXO_BASE: float = 25.0
 const CUSTO_FIXO_OPERADOR: float = 40.0
+const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
+const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
+const PRECO_PADRAO_ARROZ: float = 4.5
 
 var dinheiro: float = 100.0
 
@@ -213,8 +216,16 @@ func carregar_jogo() -> bool:
 	var precos_brutos: Variant = dados.get("precos", {})
 	if typeof(precos_brutos) == TYPE_DICTIONARY:
 		var dic_precos: Dictionary = precos_brutos as Dictionary
+		var tinha_arroz_antigo: bool = false
 		for chave in dic_precos.keys():
-			precos_salvos[str(chave)] = float(dic_precos[chave])
+			var nome_chave: String = str(chave)
+			if nome_chave == PRODUTO_ARROZ_ANTIGO:
+				tinha_arroz_antigo = true
+				continue
+			precos_salvos[nome_chave] = float(dic_precos[chave])
+		# Save antigo tinha "Arroz 5kg" em outra escala de preço: reinicia no padrão.
+		if tinha_arroz_antigo and not precos_salvos.has(PRODUTO_ARROZ_NOVO):
+			precos_salvos[PRODUTO_ARROZ_NOVO] = PRECO_PADRAO_ARROZ
 
 	prateleiras_compradas_salvas = clampi(int(dados.get("prateleiras_compradas", 0)), 0, MAX_PRATELEIRAS_TOTAL)
 
@@ -245,12 +256,23 @@ func carregar_jogo() -> bool:
 	return true
 
 
+func _normalizar_nome_produto(nome: String) -> String:
+	if nome == PRODUTO_ARROZ_ANTIGO:
+		return PRODUTO_ARROZ_NOVO
+	return nome
+
+
 ## Mantém tanto o formato novo (array "niveis") quanto o antigo (produto/quantidade/preco).
 func _interpretar_item_estoque(dic_item: Dictionary) -> Dictionary:
+	var produto_bruto: String = str(dic_item.get("produto", ""))
+	var migrou_arroz: bool = produto_bruto == PRODUTO_ARROZ_ANTIGO
+	var preco_item: float = float(dic_item.get("preco", 0.0))
+	if migrou_arroz:
+		preco_item = 0.0
 	var entrada: Dictionary = {
-		"produto": str(dic_item.get("produto", "")),
+		"produto": _normalizar_nome_produto(produto_bruto),
 		"quantidade": int(dic_item.get("quantidade", 0)),
-		"preco": float(dic_item.get("preco", 0.0)),
+		"preco": preco_item,
 	}
 	var niveis_brutos: Variant = dic_item.get("niveis", null)
 	if typeof(niveis_brutos) == TYPE_ARRAY:
@@ -259,11 +281,16 @@ func _interpretar_item_estoque(dic_item: Dictionary) -> Dictionary:
 			if typeof(nivel_bruto) != TYPE_DICTIONARY:
 				continue
 			var dic_nivel: Dictionary = nivel_bruto as Dictionary
+			var produto_nivel_bruto: String = str(dic_nivel.get("produto_aceito", ""))
+			var migrou_nivel: bool = produto_nivel_bruto == PRODUTO_ARROZ_ANTIGO
+			var preco_nivel: float = float(dic_nivel.get("preco_venda", 0.0))
+			if migrou_nivel:
+				preco_nivel = 0.0
 			niveis_lidos.append({
 				"indice": int(dic_nivel.get("indice", 0)),
-				"produto_aceito": str(dic_nivel.get("produto_aceito", "")),
+				"produto_aceito": _normalizar_nome_produto(produto_nivel_bruto),
 				"quantidade_atual": int(dic_nivel.get("quantidade_atual", 0)),
-				"preco_venda": float(dic_nivel.get("preco_venda", 0.0)),
+				"preco_venda": preco_nivel,
 			})
 		entrada["niveis"] = niveis_lidos
 	return entrada

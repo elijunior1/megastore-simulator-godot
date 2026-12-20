@@ -12,6 +12,7 @@ const SENSIBILIDADE_MOUSE = 0.0025
 const ALCANCE_INTERACAO = 2.5
 const ALTURA_CAMERA = 1.6
 const LIMITE_PITCH = 1.45
+const INTERVALO_ABASTECIMENTO: float = 0.12
 
 var camera: Camera3D
 var raycast: RayCast3D
@@ -23,8 +24,9 @@ var caixa_na_mao = null
 ## Enquanto true (usando o computador), o jogador não anda, não gira a câmera nem interage.
 var bloqueado: bool = false
 
-var _pitch := 0.0
-var _prompt_atual := ""
+var _pitch: float = 0.0
+var _prompt_atual: String = ""
+var _tempo_recarga_e: float = 0.0
 
 
 ## Liga/desliga o bloqueio do jogador (usado pela interface do computador).
@@ -48,9 +50,9 @@ func _montar_colisao() -> void:
 		if filho is CollisionShape3D:
 			return
 
-	var colisao := CollisionShape3D.new()
+	var colisao: CollisionShape3D = CollisionShape3D.new()
 	colisao.name = "Colisao"
-	var capsula := CapsuleShape3D.new()
+	var capsula: CapsuleShape3D = CapsuleShape3D.new()
 	capsula.radius = 0.35
 	capsula.height = 1.8
 	colisao.shape = capsula
@@ -102,6 +104,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_mover(delta)
 	move_and_slide()
+	_processar_abastecimento_continuo(delta)
 	_atualizar_prompt()
 
 
@@ -113,7 +116,7 @@ func _aplicar_gravidade(delta: float) -> void:
 
 
 func _mover(delta: float) -> void:
-	var entrada := Vector2.ZERO
+	var entrada: Vector2 = Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W):
 		entrada.y -= 1.0
 	if Input.is_physical_key_pressed(KEY_S):
@@ -124,11 +127,11 @@ func _mover(delta: float) -> void:
 		entrada.x += 1.0
 	entrada = entrada.normalized()
 
-	var direcao := (transform.basis * Vector3(entrada.x, 0.0, entrada.y)).normalized()
-	var velocidade := VELOCIDADE_CORRIDA if Input.is_key_pressed(KEY_SHIFT) else VELOCIDADE_CAMINHADA
-	var alvo := direcao * velocidade
+	var direcao: Vector3 = (transform.basis * Vector3(entrada.x, 0.0, entrada.y)).normalized()
+	var velocidade: float = VELOCIDADE_CORRIDA if Input.is_key_pressed(KEY_SHIFT) else VELOCIDADE_CAMINHADA
+	var alvo: Vector3 = direcao * velocidade
 
-	var fator := clampf(ACELERACAO * delta, 0.0, 1.0)
+	var fator: float = clampf(ACELERACAO * delta, 0.0, 1.0)
 	velocity.x = lerpf(velocity.x, alvo.x, fator)
 	velocity.z = lerpf(velocity.z, alvo.z, fator)
 
@@ -138,7 +141,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var movimento := event as InputEventMouseMotion
+		var movimento: InputEventMouseMotion = event as InputEventMouseMotion
 		rotate_y(-movimento.relative.x * SENSIBILIDADE_MOUSE)
 		_pitch = clampf(_pitch - movimento.relative.y * SENSIBILIDADE_MOUSE, -LIMITE_PITCH, LIMITE_PITCH)
 		camera.rotation.x = _pitch
@@ -152,20 +155,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseButton:
-		var botao := event as InputEventMouseButton
+		var botao: InputEventMouseButton = event as InputEventMouseButton
 		if botao.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 
 	if event is InputEventKey:
-		var tecla_evento := event as InputEventKey
+		var tecla_evento: InputEventKey = event as InputEventKey
 		if not tecla_evento.pressed or tecla_evento.echo:
 			return
-		var tecla := tecla_evento.keycode
+		var tecla: int = tecla_evento.keycode
 		if tecla == 0:
 			tecla = tecla_evento.physical_keycode
 		match tecla:
 			KEY_E:
+				_tempo_recarga_e = INTERVALO_ABASTECIMENTO
 				_interagir()
 			KEY_G:
 				_soltar_caixa()
@@ -233,30 +237,60 @@ func _interagir() -> void:
 				raycast.add_exception(caixa_na_mao)
 	else:
 		# Transfere uma unidade da caixa para o nível específico na mira.
-		var abasteceu: bool = false
-		var info_nivel: Dictionary = _extrair_info_nivel(alvo)
-		if not info_nivel.is_empty():
-			var movel_nivel: Variant = info_nivel.get("movel", null)
-			var indice_nivel: int = int(info_nivel.get("indice", -1))
-			if (
-				movel_nivel != null
-				and is_instance_valid(movel_nivel)
-				and movel_nivel.has_method("adicionar_produto_no_nivel")
-			):
-				var nome_produto: String = str(caixa_na_mao.produto_nome)
-				abasteceu = bool(movel_nivel.adicionar_produto_no_nivel(
-					indice_nivel,
-					nome_produto,
-					_obter_categoria_caixa()
-				))
-		elif _eh_movel_estoque(alvo) and alvo.has_method("adicionar_produto"):
-			var nome_caixa: String = str(caixa_na_mao.produto_nome)
-			abasteceu = bool(alvo.adicionar_produto(nome_caixa))
-		if abasteceu:
-			caixa_na_mao.quantidade -= 1
-			if caixa_na_mao.quantidade <= 0:
-				_descartar_caixa_vazia()
+		_tentar_abastecer_com_caixa()
 
+	_atualizar_prompt()
+
+
+## Transfere uma unidade do fardo/caixa na mão para a prateleira/geladeira na mira.
+func _tentar_abastecer_com_caixa() -> bool:
+	if caixa_na_mao == null or not is_instance_valid(caixa_na_mao):
+		caixa_na_mao = null
+		return false
+	var alvo: Variant = _alvo_na_mira()
+	var abasteceu: bool = false
+	var info_nivel: Dictionary = _extrair_info_nivel(alvo)
+	if not info_nivel.is_empty():
+		var movel_nivel: Variant = info_nivel.get("movel", null)
+		var indice_nivel: int = int(info_nivel.get("indice", -1))
+		if (
+			movel_nivel != null
+			and is_instance_valid(movel_nivel)
+			and movel_nivel.has_method("adicionar_produto_no_nivel")
+		):
+			var nome_produto: String = str(caixa_na_mao.produto_nome)
+			abasteceu = bool(movel_nivel.adicionar_produto_no_nivel(
+				indice_nivel,
+				nome_produto,
+				_obter_categoria_caixa()
+			))
+	elif _eh_movel_estoque(alvo) and alvo.has_method("adicionar_produto"):
+		var nome_caixa: String = str(caixa_na_mao.produto_nome)
+		abasteceu = bool(alvo.adicionar_produto(nome_caixa))
+	if abasteceu:
+		caixa_na_mao.quantidade -= 1
+		if caixa_na_mao.quantidade <= 0:
+			_descartar_caixa_vazia()
+	return abasteceu
+
+
+## Segurando E olhando para uma prateleira com caixa na mão, abastece a cada 0.12s.
+func _processar_abastecimento_continuo(delta: float) -> void:
+	if bloqueado or caixa_na_mao == null or not is_instance_valid(caixa_na_mao):
+		_tempo_recarga_e = 0.0
+		return
+	if not Input.is_physical_key_pressed(KEY_E):
+		_tempo_recarga_e = 0.0
+		return
+	_tempo_recarga_e -= delta
+	if _tempo_recarga_e > 0.0:
+		return
+	_tempo_recarga_e = INTERVALO_ABASTECIMENTO
+	var alvo: Variant = _alvo_na_mira()
+	var info_nivel: Dictionary = _extrair_info_nivel(alvo)
+	if info_nivel.is_empty() and not _eh_movel_estoque(alvo):
+		return
+	_tentar_abastecer_com_caixa()
 	_atualizar_prompt()
 
 
@@ -271,7 +305,7 @@ func _soltar_caixa() -> void:
 	if raycast != null:
 		raycast.remove_exception(caixa)
 
-	var frente := -camera.global_transform.basis.z
+	var frente: Vector3 = -camera.global_transform.basis.z
 	caixa.soltar()
 	caixa.global_position = ponto_mao.global_position + frente * 0.35
 	caixa.linear_velocity = frente * 1.2

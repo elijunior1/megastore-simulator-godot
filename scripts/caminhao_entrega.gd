@@ -32,7 +32,7 @@ const OFFSET_APROXIMACAO_SLOT: Vector3 = Vector3(0.0, 0.0, 0.45)
 const ALTURA_CAIXA_DEPOSITADA: float = 0.17
 
 const CORES_PRODUTOS: Dictionary = {
-	"Arroz 5kg": Color(0.93, 0.92, 0.88),
+	"Arroz 1kg": Color(0.93, 0.92, 0.88),
 	"Feijão 1kg": Color(0.45, 0.27, 0.16),
 	"Café 500g": Color(0.14, 0.11, 0.10),
 	"Leite 1L": Color(0.62, 0.82, 0.96),
@@ -447,9 +447,13 @@ func _depositar_caixa(indice_slot: int) -> void:
 	var caixa = CaixaEntregaScript.new()
 	_caixas_entregues += 1
 	caixa.name = "CaixaEntregue%d" % _caixas_entregues
-	caixa.produto_nome = str(dados.get("produto_nome", "Arroz 5kg"))
+	var nome_produto: String = str(dados.get("produto_nome", "Arroz 1kg"))
+	if nome_produto == "Arroz 5kg":
+		nome_produto = "Arroz 1kg"
+	caixa.produto_nome = nome_produto
 	caixa.categoria = str(dados.get("categoria", "secos"))
-	caixa.quantidade = int(dados.get("quantidade_por_caixa", 6))
+	var unidades_padrao: int = 30 if nome_produto == "Arroz 1kg" else 6
+	caixa.quantidade = int(dados.get("quantidade_por_caixa", unidades_padrao))
 	pai.add_child(caixa)
 	var pos_slot: Vector3 = _obter_posicao_slot(indice_slot)
 	caixa.global_position = pos_slot + Vector3(0.0, ALTURA_CAIXA_DEPOSITADA, 0.0)

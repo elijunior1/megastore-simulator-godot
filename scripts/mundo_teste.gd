@@ -556,7 +556,7 @@ func _criar_prateleiras() -> void:
 		# a geração dos cubos coloridos conforme a quantidade aumenta.
 		if not tem_save and i == 1:
 			for _unidade in range(4):
-				prateleira.adicionar_produto("Arroz 5kg")
+				prateleira.adicionar_produto("Arroz 1kg")
 
 	# Recria as prateleiras compradas no corredor de expansão.
 	if tem_save:
@@ -585,8 +585,8 @@ func _criar_caixas() -> void:
 	for i in range(POSICOES_CAIXAS.size()):
 		var caixa = CaixaScript.new()
 		caixa.name = "CaixaEntrega%d" % (i + 1)
-		caixa.produto_nome = "Arroz 5kg"
-		caixa.quantidade = 6
+		caixa.produto_nome = "Arroz 1kg"
+		caixa.quantidade = 30
 		caixa.position = POSICOES_CAIXAS[i]
 		caixa.rotation = Vector3(0.0, deg_to_rad(-12.0 + 24.0 * float(i)), 0.0)
 		add_child(caixa)

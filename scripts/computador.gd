@@ -5,19 +5,21 @@ extends StaticBody3D
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
 const PrateleiraScript = preload("res://scripts/prateleira.gd")
 
-const CATALOGO = [
-	{"nome": "Arroz 5kg", "custo": 45.0, "preco": 15.0, "categoria": "secos"},
-	{"nome": "Feijão 1kg", "custo": 24.0, "preco": 8.0, "categoria": "secos"},
-	{"nome": "Café 500g", "custo": 36.0, "preco": 12.0, "categoria": "secos"},
-	{"nome": "Óleo 900ml", "custo": 30.0, "preco": 10.0, "categoria": "secos"},
-	{"nome": "Leite 1L", "custo": 21.0, "preco": 7.0, "categoria": "frios"},
-	{"nome": "Refrigerante 2L", "custo": 27.0, "preco": 9.0, "categoria": "frios"},
+const CATALOGO: Array[Dictionary] = [
+	{"nome": "Arroz 1kg", "custo": 100.0, "preco": 4.5, "mercado": 4.5, "unidades": 30, "categoria": "secos"},
+	{"nome": "Feijão 1kg", "custo": 24.0, "preco": 8.0, "mercado": 8.0, "unidades": 6, "categoria": "secos"},
+	{"nome": "Café 500g", "custo": 36.0, "preco": 12.0, "mercado": 12.0, "unidades": 6, "categoria": "secos"},
+	{"nome": "Óleo 900ml", "custo": 30.0, "preco": 10.0, "mercado": 10.0, "unidades": 6, "categoria": "secos"},
+	{"nome": "Leite 1L", "custo": 21.0, "preco": 7.0, "mercado": 7.0, "unidades": 6, "categoria": "frios"},
+	{"nome": "Refrigerante 2L", "custo": 27.0, "preco": 9.0, "mercado": 9.0, "unidades": 6, "categoria": "frios"},
 ]
-const UNIDADES_POR_CAIXA = 6
-const PASSO_PRECO = 1.0
-const PRECO_MINIMO = 1.0
-const PRECO_MAXIMO = 999.0
-const PRECO_PADRAO_FALLBACK = 15.0
+const UNIDADES_POR_CAIXA: int = 6
+const PASSO_PRECO: float = 0.25
+const PRECO_MINIMO: float = 1.0
+const PRECO_MAXIMO: float = 999.0
+const PRECO_PADRAO_FALLBACK: float = 15.0
+const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
+const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
 const SLOTS_ENTREGA = 16
 const COLUNAS_ENTREGA = 4
 const ESPACO_ENTREGA = 0.55
@@ -239,6 +241,9 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	var nome: String = str(produto["nome"])
 	var custo: float = float(produto["custo"])
 	var preco_sugerido: float = float(produto["preco"])
+	var preco_mercado: float = float(produto.get("mercado", preco_sugerido))
+	var unidades_embalagem: int = int(produto.get("unidades", UNIDADES_POR_CAIXA))
+	var rotulo_embalagem: String = "Fardo" if nome == PRODUTO_ARROZ_NOVO else "Caixa"
 
 	var bloco: VBoxContainer = VBoxContainer.new()
 	bloco.name = "Linha_" + nome
@@ -255,9 +260,9 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	linha_topo.add_child(textos)
 
 	var categoria: String = str(produto.get("categoria", "secos"))
-	var titulo_produto: String = "%s (%d un.) - Caixa: R$ %.2f" % [nome, UNIDADES_POR_CAIXA, custo]
+	var titulo_produto: String = "%s (%d un.) - %s: R$ %.2f" % [nome, unidades_embalagem, rotulo_embalagem, custo]
 	textos.add_child(_criar_rotulo(titulo_produto, 21, Color(1.0, 1.0, 1.0)))
-	var detalhes: String = "Categoria: %s | Preço de venda sugerido: R$ %.2f" % [categoria, preco_sugerido]
+	var detalhes: String = "Categoria: %s | Preço de mercado: R$ %.2f | Sugerido: R$ %.2f" % [categoria, preco_mercado, preco_sugerido]
 	textos.add_child(_criar_rotulo(detalhes, 14, Color(0.75, 0.80, 0.88)))
 
 	var botao_menos: Button = Button.new()
@@ -274,6 +279,12 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	linha_topo.add_child(label_preco)
 	_labels_preco[nome] = label_preco
 
+	var label_mercado: Label = _criar_rotulo("Mercado: R$ %.2f" % preco_mercado, 14, Color(0.72, 0.82, 0.95))
+	label_mercado.custom_minimum_size = Vector2(134.0, 0.0)
+	label_mercado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_mercado.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha_topo.add_child(label_mercado)
+
 	var botao_mais: Button = Button.new()
 	botao_mais.text = "+"
 	botao_mais.custom_minimum_size = Vector2(42.0, 42.0)
@@ -287,7 +298,8 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	linha_pedido.add_theme_constant_override("separation", 8)
 	bloco.add_child(linha_pedido)
 
-	linha_pedido.add_child(_criar_rotulo("Caixas:", 16, Color(0.85, 0.90, 1.0)))
+	var rotulo_quantidade: String = "Fardos:" if nome == PRODUTO_ARROZ_NOVO else "Caixas:"
+	linha_pedido.add_child(_criar_rotulo(rotulo_quantidade, 16, Color(0.85, 0.90, 1.0)))
 
 	var botao_qtd_menos: Button = Button.new()
 	botao_qtd_menos.name = "BotaoMenosQtd_" + nome
@@ -447,12 +459,27 @@ func fechar_sistema() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _normalizar_nome_produto(nome: String) -> String:
+	if nome == PRODUTO_ARROZ_ANTIGO:
+		return PRODUTO_ARROZ_NOVO
+	return nome
+
+
+func _obter_unidades_produto(nome: String) -> int:
+	var nome_normalizado: String = _normalizar_nome_produto(nome)
+	for produto in CATALOGO:
+		if str(produto["nome"]) == nome_normalizado:
+			return int(produto.get("unidades", UNIDADES_POR_CAIXA))
+	return UNIDADES_POR_CAIXA
+
+
 ## Preço de venda atual do produto (usado pelas prateleiras ao receber estoque).
 func obter_preco(nome: String) -> float:
-	if _precos.has(nome):
-		return float(_precos[nome])
+	var nome_normalizado: String = _normalizar_nome_produto(nome)
+	if _precos.has(nome_normalizado):
+		return float(_precos[nome_normalizado])
 	for produto in CATALOGO:
-		if str(produto["nome"]) == nome:
+		if str(produto["nome"]) == nome_normalizado:
 			return float(produto["preco"])
 	return PRECO_PADRAO_FALLBACK
 
@@ -477,7 +504,11 @@ func obter_operador_contratado() -> bool:
 ## Restaura preços, móveis comprados e operador a partir do save.
 func aplicar_dados_salvamento(precos: Dictionary, prateleiras_compradas: int, geladeiras_compradas: int = 0, operador_contratado: bool = false) -> void:
 	for chave in precos.keys():
-		var nome: String = str(chave)
+		var nome_original: String = str(chave)
+		# Save antigo com "Arroz 5kg" em outra escala: mantém o preço padrão de mercado.
+		if nome_original == PRODUTO_ARROZ_ANTIGO:
+			continue
+		var nome: String = _normalizar_nome_produto(nome_original)
 		if _precos.has(nome):
 			_precos[nome] = clampf(float(precos[chave]), PRECO_MINIMO, PRECO_MAXIMO)
 	_prateleiras_compradas = clampi(prateleiras_compradas, 0, posicoes_expansao.size())
@@ -504,15 +535,17 @@ func _alterar_quantidade_pedido(nome: String, delta: int) -> void:
 
 
 func _custo_caixa_do_produto(nome: String) -> float:
+	var nome_normalizado: String = _normalizar_nome_produto(nome)
 	for produto in CATALOGO:
-		if str(produto["nome"]) == nome:
+		if str(produto["nome"]) == nome_normalizado:
 			return float(produto["custo"])
 	return 0.0
 
 
 func _categoria_do_produto(nome: String) -> String:
+	var nome_normalizado: String = _normalizar_nome_produto(nome)
 	for produto in CATALOGO:
-		if str(produto["nome"]) == nome:
+		if str(produto["nome"]) == nome_normalizado:
 			return str(produto.get("categoria", "secos"))
 	return "secos"
 
@@ -528,7 +561,8 @@ func _atualizar_linha_pedido(nome: String) -> void:
 	if _labels_total_pedido.has(nome):
 		var label_total: Label = _labels_total_pedido[nome] as Label
 		if label_total != null:
-			var sufixo: String = "caixas" if quantidade > 1 else "caixa"
+			var singular: String = "fardo" if nome == PRODUTO_ARROZ_NOVO else "caixa"
+			var sufixo: String = singular + "s" if quantidade > 1 else singular
 			label_total.text = "%d %s = R$ %.2f" % [quantidade, sufixo, total]
 	if _botoes_menos_qtd.has(nome):
 		var botao_menos: Button = _botoes_menos_qtd[nome] as Button
@@ -549,8 +583,9 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 	var quantidade: int = _obter_quantidade_pedido(nome)
 	var total_pedido: float = custo_caixa * float(quantidade)
 	var saldo: float = float(gm.dinheiro)
+	var embalagem_pedido: String = "fardo(s)" if nome == PRODUTO_ARROZ_NOVO else "caixa(s)"
 	if saldo + 0.001 < total_pedido:
-		_definir_status("Saldo insuficiente para comprar %d caixa(s) de %s (faltam R$ %.2f)." % [quantidade, nome, total_pedido - saldo])
+		_definir_status("Saldo insuficiente para comprar %d %s de %s (faltam R$ %.2f)." % [quantidade, embalagem_pedido, nome, total_pedido - saldo])
 		return
 
 	var caminhao: Node = _obter_caminhao()
@@ -559,10 +594,11 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 		return
 
 	gm.adicionar_dinheiro(-total_pedido)
-	caminhao.enfileirar_caixas(nome, _categoria_do_produto(nome), quantidade, UNIDADES_POR_CAIXA)
+	caminhao.enfileirar_caixas(nome, _categoria_do_produto(nome), quantidade, _obter_unidades_produto(nome))
 	_definir_quantidade_pedido(nome, 1)
 	_atualizar_saldo()
-	_definir_status("Pedido enviado! O caminhão está a caminho. (%d caixa(s) de %s)" % [quantidade, nome])
+	var embalagem_status: String = "fardo(s)" if nome == PRODUTO_ARROZ_NOVO else "caixa(s)"
+	_definir_status("Pedido enviado! O caminhão está a caminho. (%d %s de %s)" % [quantidade, embalagem_status, nome])
 
 
 func _obter_caminhao() -> Node:
@@ -720,7 +756,7 @@ func _atualizar_funcionarios_ui() -> void:
 
 func _alterar_preco(nome: String, delta: float) -> void:
 	var preco_atual: float = obter_preco(nome)
-	var novo_preco: float = clampf(preco_atual + delta, PRECO_MINIMO, PRECO_MAXIMO)
+	var novo_preco: float = clampf(snappedf(preco_atual + delta, 0.01), PRECO_MINIMO, PRECO_MAXIMO)
 	if is_equal_approx(novo_preco, preco_atual):
 		_definir_status("Preço de %s já está no limite (R$ %.2f)." % [nome, novo_preco])
 		return

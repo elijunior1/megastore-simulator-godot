@@ -66,8 +66,10 @@ const COR_FUNDO_PRATELEIRA: Color = Color(0.52, 0.54, 0.57)
 const COR_TAMPA_LEITE: Color = Color(0.20, 0.48, 0.82)
 const COR_TAMPA_REFRIGERANTE: Color = Color(0.82, 0.16, 0.16)
 const COR_TAMPA_OLEO: Color = Color(0.86, 0.20, 0.16)
+const PRODUTO_ARROZ: String = "Arroz 1kg"
+const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
 const PRECOS_PADRAO = {
-	"Arroz 5kg": 15.0,
+	"Arroz 1kg": 4.5,
 	"Feijão 1kg": 8.0,
 	"Café 500g": 12.0,
 	"Óleo 900ml": 10.0,
@@ -287,7 +289,7 @@ func _garantir_colisao() -> void:
 		add_child(colisao)
 
 	if colisao.shape == null:
-		var forma := BoxShape3D.new()
+		var forma: BoxShape3D = BoxShape3D.new()
 		forma.size = tamanho
 		colisao.shape = forma
 
@@ -495,17 +497,23 @@ func _categoria_caixa_compativel(categoria_caixa: String) -> bool:
 	return categoria == "secos"
 
 
-## Retira uma unidade de um nível aleatório que tenha estoque (usado pelos clientes).
-func retirar_produto_aleatorio() -> Dictionary:
-	var indices_disponiveis: Array[int] = []
+## Índices dos níveis que possuem estoque disponível.
+func obter_indices_niveis_disponiveis() -> Array[int]:
+	var indices: Array[int] = []
 	for i in range(niveis.size()):
 		var nivel: Dictionary = niveis[i]
 		if int(nivel["quantidade_atual"]) > 0 and not str(nivel["produto_aceito"]).is_empty():
-			indices_disponiveis.append(i)
-	if indices_disponiveis.is_empty():
+			indices.append(i)
+	return indices
+
+
+## Retira uma unidade de um nível específico (usado pela mecânica de reação).
+func retirar_produto_do_nivel(indice_nivel: int) -> Dictionary:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
 		return {"sucesso": false}
-	var escolhido: int = indices_disponiveis[randi() % indices_disponiveis.size()]
-	var nivel_escolhido: Dictionary = niveis[escolhido]
+	var nivel_escolhido: Dictionary = niveis[indice_nivel]
+	if int(nivel_escolhido["quantidade_atual"]) <= 0 or str(nivel_escolhido["produto_aceito"]).is_empty():
+		return {"sucesso": false}
 	var nome: String = str(nivel_escolhido["produto_aceito"])
 	var preco: float = float(nivel_escolhido["preco_venda"])
 	var nova_quantidade: int = int(nivel_escolhido["quantidade_atual"]) - 1
@@ -514,9 +522,18 @@ func retirar_produto_aleatorio() -> Dictionary:
 		nivel_escolhido["produto_aceito"] = ""
 		nivel_escolhido["preco_venda"] = 0.0
 	nivel_escolhido["quantidade_atual"] = nova_quantidade
-	_atualizar_produtos_nivel(escolhido)
+	_atualizar_produtos_nivel(indice_nivel)
 	_atualizar_label()
-	return {"sucesso": true, "nome": nome, "preco": preco, "indice_nivel": escolhido}
+	return {"sucesso": true, "nome": nome, "preco": preco, "indice_nivel": indice_nivel}
+
+
+## Retira uma unidade de um nível aleatório que tenha estoque (usado pelos clientes).
+func retirar_produto_aleatorio() -> Dictionary:
+	var indices_disponiveis: Array[int] = obter_indices_niveis_disponiveis()
+	if indices_disponiveis.is_empty():
+		return {"sucesso": false}
+	var escolhido: int = indices_disponiveis[randi() % indices_disponiveis.size()]
+	return retirar_produto_do_nivel(escolhido)
 
 
 ## Compatibilidade: retira de qualquer nível com estoque.
@@ -644,13 +661,17 @@ func _restaurar_niveis_salvos(lista: Array) -> void:
 		var origem: Dictionary = lista[pos] as Dictionary
 		var indice_salvo: int = int(origem.get("indice", pos))
 		var indice: int = indice_salvo if indice_salvo >= 0 and indice_salvo < niveis.size() else pos
-		var produto: String = str(origem.get("produto_aceito", origem.get("produto", "")))
+		var produto_bruto: String = str(origem.get("produto_aceito", origem.get("produto", "")))
+		var migrou_arroz: bool = produto_bruto == PRODUTO_ARROZ_ANTIGO
+		var produto: String = PRODUTO_ARROZ if migrou_arroz else produto_bruto
 		var quantidade_nivel: int = clampi(
 			int(origem.get("quantidade_atual", origem.get("quantidade", 0))),
 			0,
 			capacidade_por_nivel
 		)
 		var preco_salvo: float = float(origem.get("preco_venda", origem.get("preco", 0.0)))
+		if migrou_arroz:
+			preco_salvo = 0.0
 		if quantidade_nivel <= 0 or produto.is_empty():
 			continue
 		if not _categoria_compativel(produto):
@@ -667,6 +688,9 @@ func _restaurar_niveis_salvos(lista: Array) -> void:
 func _restaurar_formato_antigo(produto: String, quantidade: int, preco: float) -> void:
 	if quantidade <= 0 or produto.is_empty():
 		return
+	if produto == PRODUTO_ARROZ_ANTIGO:
+		produto = PRODUTO_ARROZ
+		preco = 0.0
 	if not _categoria_compativel(produto):
 		return
 	var preco_final: float = preco if preco > 0.0 else _preco_atual_do_produto(produto)
@@ -975,12 +999,14 @@ func _preco_atual_do_produto(nome: String) -> float:
 		for computador in get_tree().get_nodes_in_group("computador"):
 			if computador.has_method("obter_preco"):
 				return float(computador.obter_preco(nome))
-	return float(PRECOS_PADRAO.get(nome, 15.0))
+	return float(PRECOS_PADRAO.get(nome, 4.5))
 
 
 func _cor_do_produto(nome: String) -> Color:
+	if nome == PRODUTO_ARROZ_ANTIGO:
+		return COR_ARROZ
 	match nome:
-		"Arroz 5kg":
+		"Arroz 1kg":
 			return COR_ARROZ
 		"Feijão 1kg":
 			return COR_FEIJAO

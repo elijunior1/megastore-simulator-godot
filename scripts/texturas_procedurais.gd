@@ -321,7 +321,7 @@ static func material_rotulo_produto(nome: String) -> StandardMaterial3D:
 
 	var imagem: Image
 	match nome:
-		"Arroz 5kg":
+		"Arroz 1kg":
 			imagem = _gerar_imagem_rotulo_talon()
 		"Feijão 1kg":
 			imagem = _gerar_imagem_rotulo_kikaldo()
@@ -444,7 +444,7 @@ static func _gerar_imagem_rotulo_talon() -> Image:
 		_preencher_retangulo(imagem, gx + 2, 53, gx + 8, 55, dourado)
 		_preencher_retangulo(imagem, gx, 68, gx + 6, 70, dourado)
 		_preencher_retangulo(imagem, gx + 2, 73, gx + 8, 75, dourado)
-	_desenhar_texto_pixel(imagem, "ARROZ 5KG", 11, creme, 1, LARGURA_ROTULO)
+	_desenhar_texto_pixel(imagem, "ARROZ 1KG", 11, creme, 1, LARGURA_ROTULO)
 	_desenhar_texto_pixel(imagem, "TALON", 56, azul, 2, LARGURA_ROTULO, Color(0.76, 0.80, 0.88))
 	_desenhar_texto_pixel(imagem, "TIPO 1", 102, creme, 1, LARGURA_ROTULO)
 	return imagem
