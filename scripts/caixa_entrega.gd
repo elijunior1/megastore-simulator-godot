@@ -218,6 +218,7 @@ func pegar(suporte_mao: Node3D) -> void:
 		pai_atual.remove_child(self)
 	suporte_mao.add_child(self)
 	transform = Transform3D.IDENTITY
+	scale = Vector3.ONE
 
 
 ## Devolve a caixa ao mundo e reativa a física.
@@ -240,6 +241,9 @@ func soltar() -> void:
 		pai_atual.remove_child(self)
 	destino.add_child(self)
 	global_transform = transform_global
+	# Devolve a escala normal ao chão/Zona de Descarga (o carrinho usa 0.75
+	# para acomodar as caixas sem sobreposição).
+	scale = Vector3.ONE
 
 	collision_layer = _camada_original
 	collision_mask = _mascara_original

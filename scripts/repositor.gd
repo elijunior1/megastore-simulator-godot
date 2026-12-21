@@ -1,8 +1,9 @@
 extends CharacterBody3D
-## Funcionário Repositor: procura caixas no chão, carrega até a mão e abastece
-## prateleiras/geladeiras compatíveis. Movimento leve por waypoints, sem navmesh.
+## Funcionário Repositor: coleta até 5 caixas na Zona de Descarga em um
+## carrinho de carga, abastece as prateleiras/geladeiras em uma única viagem
+## e devolve as sobras organizadas. Movimento leve por waypoints, sem navmesh.
 
-enum Estado { OCIOSO, INDO_CAIXA, INDO_PRATELEIRA, ABASTECENDO, DEVOLVENDO_CAIXA }
+enum Estado { OCIOSO, COLETANDO_CAIXAS, ABASTECENDO_LOJA, DEVOLVENDO_SOBRAS }
 
 const VELOCIDADE: float = 2.4
 const TOLERANCIA_CHEGADA: float = 0.25
@@ -11,10 +12,12 @@ const TOLERANCIA_ENTREGA: float = 0.35
 const DISTANCIA_PEGAR_CAIXA: float = 1.2
 const DISTANCIA_FRENTE_MOVEL: float = 1.5
 const INTERVALO_BUSCA: float = 1.0
-const INTERVALO_ABASTECIMENTO: float = 0.25
+const INTERVALO_ABASTECIMENTO: float = 0.20
 const ALTURA_CAIXA_DEPOSITADA: float = 0.17
 const RAIO_CORPO: float = 0.3
 const ALTURA_CORPO: float = 1.7
+const MAX_CAIXAS_CARRINHO: int = 5
+const ESCALA_CAIXA_CARRINHO: float = 0.75
 
 const GRUPOS_MOVEIS: Array[String] = ["prateleira", "geladeira"]
 
@@ -30,6 +33,12 @@ const LIMITE_Z_PORTA: float = 9.9
 # Zona de descarga (fallback quando o grupo "zona_descarga" não está presente).
 const PONTO_DESCARGA_PADRAO: Vector3 = Vector3(-2.5, 0.0, 12.7)
 
+const POSICAO_CARRINHO: Vector3 = Vector3(0.0, 0.0, -0.65)
+const COR_CARRINHO_BASE: Color = Color(0.24, 0.30, 0.38)
+const COR_CARRINHO_BORDA: Color = Color(0.86, 0.56, 0.16)
+const COR_CARRINHO_RODA: Color = Color(0.08, 0.08, 0.10)
+const COR_CARRINHO_ALCA: Color = Color(0.72, 0.76, 0.80)
+
 const COR_PELE: Color = Color(0.76, 0.56, 0.42)
 const COR_CAMISA: Color = Color(0.82, 0.85, 0.90)
 const COR_CALCA: Color = Color(0.16, 0.20, 0.32)
@@ -38,9 +47,11 @@ const COR_FAIXA_COLETE: Color = Color(0.95, 0.86, 0.20)
 
 var estado: int = Estado.OCIOSO
 var suporte_mao: Node3D
+var caixas_no_carrinho: Array[Node3D] = []
 
 var _caixa: RigidBody3D = null
 var _caixa_alvo: RigidBody3D = null
+var _caixa_ativa: Node3D = null
 var _movel_alvo: Node3D = null
 var _nivel_alvo: int = -1
 var _produto_caixa: String = ""
@@ -49,6 +60,8 @@ var _rota: Array[Vector3] = []
 var _destino_atual: Vector3 = Vector3.ZERO
 var _tempo_ocioso: float = 0.0
 var _tempo_abastecimento: float = 0.0
+var _carrinho: Node3D = null
+var _slots_carrinho: Array[Node3D] = []
 
 
 func _ready() -> void:
@@ -60,6 +73,7 @@ func _ready() -> void:
 	_montar_corpo()
 	_montar_colisao()
 	_montar_suporte_mao()
+	_montar_carrinho()
 	_montar_placa()
 	_reiniciar_ocioso()
 
@@ -68,14 +82,12 @@ func _physics_process(delta: float) -> void:
 	match estado:
 		Estado.OCIOSO:
 			_processar_ocioso(delta)
-		Estado.INDO_CAIXA:
-			_processar_indo_caixa(delta)
-		Estado.INDO_PRATELEIRA:
-			_processar_indo_prateleira(delta)
-		Estado.ABASTECENDO:
-			_processar_abastecendo(delta)
-		Estado.DEVOLVENDO_CAIXA:
-			_processar_devolvendo_caixa(delta)
+		Estado.COLETANDO_CAIXAS:
+			_processar_coletando_caixas(delta)
+		Estado.ABASTECENDO_LOJA:
+			_processar_abastecendo_loja(delta)
+		Estado.DEVOLVENDO_SOBRAS:
+			_processar_devolvendo_sobras(delta)
 
 
 func _montar_corpo() -> void:
@@ -153,6 +165,98 @@ func _montar_suporte_mao() -> void:
 	suporte_mao.position = Vector3(0.30, 1.02, -0.42)
 
 
+func _montar_carrinho() -> void:
+	_carrinho = get_node_or_null("CarrinhoCarga") as Node3D
+	if _carrinho == null:
+		_carrinho = Node3D.new()
+		_carrinho.name = "CarrinhoCarga"
+		add_child(_carrinho)
+	_carrinho.position = POSICAO_CARRINHO
+	_slots_carrinho.clear()
+	if _carrinho.get_node_or_null("SlotCarrinho1") != null:
+		for i in range(MAX_CAIXAS_CARRINHO):
+			var existente: Node3D = _carrinho.get_node_or_null("SlotCarrinho%d" % (i + 1)) as Node3D
+			if existente != null:
+				_slots_carrinho.append(existente)
+		return
+
+	# Plataforma base e rodinhas (BoxMesh leve, sem sombras).
+	_criar_bloco(
+		_carrinho,
+		"Plataforma",
+		Vector3(0.96, 0.07, 0.66),
+		Vector3(0.0, 0.20, 0.0),
+		COR_CARRINHO_BASE
+	)
+	_criar_bloco(
+		_carrinho,
+		"BordaFrontal",
+		Vector3(0.96, 0.05, 0.04),
+		Vector3(0.0, 0.24, -0.33),
+		COR_CARRINHO_BORDA
+	)
+	_criar_bloco(
+		_carrinho,
+		"BordaTraseira",
+		Vector3(0.96, 0.05, 0.04),
+		Vector3(0.0, 0.24, 0.33),
+		COR_CARRINHO_BORDA
+	)
+	var posicoes_rodas: Array[Vector3] = [
+		Vector3(-0.39, 0.085, -0.21),
+		Vector3(0.39, 0.085, -0.21),
+		Vector3(-0.39, 0.085, 0.21),
+		Vector3(0.39, 0.085, 0.21),
+	]
+	for i in range(posicoes_rodas.size()):
+		_criar_bloco(
+			_carrinho,
+			"Roda%d" % (i + 1),
+			Vector3(0.07, 0.17, 0.17),
+			posicoes_rodas[i],
+			COR_CARRINHO_RODA
+		)
+
+	# Alça vertical traseira para conduzir o carrinho.
+	_criar_bloco(
+		_carrinho,
+		"AlcaPosteEsquerdo",
+		Vector3(0.04, 0.78, 0.04),
+		Vector3(-0.40, 0.57, 0.355),
+		COR_CARRINHO_ALCA
+	)
+	_criar_bloco(
+		_carrinho,
+		"AlcaPosteDireito",
+		Vector3(0.04, 0.78, 0.04),
+		Vector3(0.40, 0.57, 0.355),
+		COR_CARRINHO_ALCA
+	)
+	_criar_bloco(
+		_carrinho,
+		"AlcaTravessa",
+		Vector3(0.84, 0.05, 0.05),
+		Vector3(0.0, 0.96, 0.355),
+		COR_CARRINHO_ALCA
+	)
+
+	# 5 pontos de encaixe: 3 na fileira frontal e 2 na traseira.
+	# As caixas acopladas recebem escala 0.75 para caber sem sobreposição.
+	var posicoes_slots: Array[Vector3] = [
+		Vector3(-0.31, 0.3475, -0.155),
+		Vector3(0.0, 0.3475, -0.155),
+		Vector3(0.31, 0.3475, -0.155),
+		Vector3(-0.155, 0.3475, 0.155),
+		Vector3(0.155, 0.3475, 0.155),
+	]
+	for i in range(MAX_CAIXAS_CARRINHO):
+		var slot: Node3D = Node3D.new()
+		slot.name = "SlotCarrinho%d" % (i + 1)
+		slot.position = posicoes_slots[i]
+		_carrinho.add_child(slot)
+		_slots_carrinho.append(slot)
+
+
 func _montar_placa() -> void:
 	var placa: Label3D = get_node_or_null("PlacaRepositor") as Label3D
 	if placa == null:
@@ -175,20 +279,99 @@ func _processar_ocioso(delta: float) -> void:
 	if _tempo_ocioso > 0.0:
 		return
 	_tempo_ocioso = INTERVALO_BUSCA
-	var caixa: RigidBody3D = _encontrar_caixa_disponivel()
+	if not caixas_no_carrinho.is_empty():
+		_iniciar_abastecimento_loja()
+		return
+	var caixa: RigidBody3D = _encontrar_caixa_para_coletar()
 	if caixa == null:
 		return
+	estado = Estado.COLETANDO_CAIXAS
+	_definir_alvo_caixa(caixa)
+
+
+func _processar_coletando_caixas(delta: float) -> void:
+	if caixas_no_carrinho.size() >= MAX_CAIXAS_CARRINHO:
+		_concluir_coleta()
+		return
+	if not _caixa_alvo_valida(_caixa_alvo):
+		_caixa_alvo = null
+		var proxima: RigidBody3D = _encontrar_caixa_para_coletar()
+		if proxima == null:
+			_concluir_coleta()
+			return
+		_definir_alvo_caixa(proxima)
+	var caixa: RigidBody3D = _caixa_alvo
+	_destino_atual = Vector3(caixa.global_position.x, 0.0, caixa.global_position.z)
+	_seguir_rota(delta)
+	if _rota.is_empty() and _distancia_horizontal(caixa.global_position) <= DISTANCIA_PEGAR_CAIXA:
+		_acoplar_caixa_no_carrinho(caixa)
+		_caixa_alvo = null
+		_rota.clear()
+		_destino_atual = Vector3.ZERO
+
+
+func _caixa_alvo_valida(caixa: RigidBody3D) -> bool:
+	if caixa == null or not is_instance_valid(caixa) or caixa.is_queued_for_deletion():
+		return false
+	if _caixa_esta_carregada(caixa):
+		return false
+	if _quantidade_da_caixa(caixa) <= 0:
+		return false
+	var produto: String = _caixa_produto(caixa)
+	if produto.is_empty():
+		return false
+	return _existe_movel_para(produto, _caixa_categoria(caixa))
+
+
+func _definir_alvo_caixa(caixa: RigidBody3D) -> void:
 	_caixa_alvo = caixa
 	_destino_atual = Vector3(caixa.global_position.x, 0.0, caixa.global_position.z)
 	_rota = _construir_rota(global_position, _destino_atual)
-	estado = Estado.INDO_CAIXA
 
 
-func _encontrar_caixa_disponivel() -> RigidBody3D:
+func _acoplar_caixa_no_carrinho(caixa: RigidBody3D) -> void:
+	if caixas_no_carrinho.size() >= MAX_CAIXAS_CARRINHO:
+		return
+	var indice_slot: int = caixas_no_carrinho.size()
+	if indice_slot >= _slots_carrinho.size():
+		return
+	var slot: Node3D = _slots_carrinho[indice_slot]
+	if slot == null or not is_instance_valid(slot):
+		return
+	caixa.call("pegar", slot)
+	if not _caixa_esta_carregada(caixa):
+		return
+	caixa.scale = Vector3.ONE * ESCALA_CAIXA_CARRINHO
+	caixas_no_carrinho.append(caixa)
+
+
+func _concluir_coleta() -> void:
+	_caixa_alvo = null
+	_rota.clear()
+	_destino_atual = Vector3.ZERO
+	if caixas_no_carrinho.is_empty():
+		_reiniciar_ocioso()
+		return
+	_iniciar_abastecimento_loja()
+
+
+func _encontrar_caixa_para_coletar() -> RigidBody3D:
 	if not is_inside_tree():
 		return null
-	var melhor: RigidBody3D = null
-	var melhor_distancia: float = INF
+	if caixas_no_carrinho.size() >= MAX_CAIXAS_CARRINHO:
+		return null
+	var produtos_no_carrinho: Dictionary = {}
+	for caixa_carrinho in caixas_no_carrinho:
+		if caixa_carrinho == null or not is_instance_valid(caixa_carrinho):
+			continue
+		var produto_carrinho: String = _caixa_produto(caixa_carrinho)
+		if not produto_carrinho.is_empty():
+			produtos_no_carrinho[produto_carrinho] = true
+
+	var melhor_distinto: RigidBody3D = null
+	var melhor_distancia_distinto: float = INF
+	var melhor_repetido: RigidBody3D = null
+	var melhor_distancia_repetido: float = INF
 	for no in get_tree().get_nodes_in_group("interagivel"):
 		if no == null or not is_instance_valid(no) or not (no is RigidBody3D):
 			continue
@@ -208,10 +391,247 @@ func _encontrar_caixa_disponivel() -> RigidBody3D:
 		if not _existe_movel_para(produto, categoria):
 			continue
 		var distancia: float = _distancia_horizontal(caixa.global_position)
-		if distancia < melhor_distancia:
-			melhor_distancia = distancia
-			melhor = caixa
+		if not produtos_no_carrinho.has(produto):
+			if distancia < melhor_distancia_distinto:
+				melhor_distancia_distinto = distancia
+				melhor_distinto = caixa
+		elif distancia < melhor_distancia_repetido:
+			melhor_distancia_repetido = distancia
+			melhor_repetido = caixa
+	if melhor_distinto != null:
+		return melhor_distinto
+	return melhor_repetido
+
+
+func _iniciar_abastecimento_loja() -> void:
+	_movel_alvo = null
+	_nivel_alvo = -1
+	_caixa_ativa = null
+	_produto_caixa = ""
+	_categoria_caixa = ""
+	_tempo_abastecimento = 0.0
+	estado = Estado.ABASTECENDO_LOJA
+	_selecionar_proximo_alvo_abastecimento()
+
+
+func _selecionar_proximo_alvo_abastecimento() -> void:
+	_caixa_ativa = null
+	_movel_alvo = null
+	_nivel_alvo = -1
+	_produto_caixa = ""
+	_categoria_caixa = ""
+	_tempo_abastecimento = 0.0
+	if caixas_no_carrinho.is_empty():
+		_reiniciar_ocioso()
+		return
+	var escolha: Dictionary = _escolher_alvo_da_carga()
+	if escolha.is_empty():
+		_iniciar_devolucao_sobras()
+		return
+	var caixa_variant: Variant = escolha.get("caixa", null)
+	var movel_variant: Variant = escolha.get("movel", null)
+	var nivel: int = int(escolha.get("nivel", -1))
+	if not (caixa_variant is Node3D) or not (movel_variant is Node3D) or nivel < 0:
+		_iniciar_devolucao_sobras()
+		return
+	var caixa: Node3D = caixa_variant as Node3D
+	var movel: Node3D = movel_variant as Node3D
+	_caixa_ativa = caixa
+	_movel_alvo = movel
+	_nivel_alvo = nivel
+	_produto_caixa = _caixa_produto(caixa)
+	_categoria_caixa = _caixa_categoria(caixa)
+	_destino_atual = _ponto_frente_movel(movel)
+	_rota = _construir_rota(global_position, _destino_atual)
+	estado = Estado.ABASTECENDO_LOJA
+
+
+func _escolher_alvo_da_carga() -> Dictionary:
+	if not is_inside_tree():
+		return {}
+	var melhor: Dictionary = {}
+	var melhor_quantidade: int = 2147483647
+	var melhor_distancia: float = INF
+	for caixa_variant in caixas_no_carrinho:
+		if caixa_variant == null or not is_instance_valid(caixa_variant):
+			continue
+		var caixa: Node3D = caixa_variant as Node3D
+		if caixa == null:
+			continue
+		if _quantidade_da_caixa(caixa) <= 0:
+			continue
+		var produto: String = _caixa_produto(caixa)
+		if produto.is_empty():
+			continue
+		var categoria: String = _caixa_categoria(caixa)
+		for grupo in GRUPOS_MOVEIS:
+			for movel_variant in get_tree().get_nodes_in_group(grupo):
+				if movel_variant == null or not is_instance_valid(movel_variant) or not (movel_variant is Node3D):
+					continue
+				var movel: Node3D = movel_variant as Node3D
+				if movel.is_queued_for_deletion():
+					continue
+				var nivel: int = _nivel_disponivel_no_movel(movel, produto, categoria)
+				if nivel < 0:
+					continue
+				var quantidade_nivel: int = _quantidade_no_nivel(movel, nivel)
+				var ponto_frente: Vector3 = _ponto_frente_movel(movel)
+				var distancia: float = _distancia_horizontal(ponto_frente)
+				# Menor estoque primeiro; distância apenas desempata.
+				if (
+					quantidade_nivel < melhor_quantidade
+					or (quantidade_nivel == melhor_quantidade and distancia < melhor_distancia)
+				):
+					melhor_quantidade = quantidade_nivel
+					melhor_distancia = distancia
+					melhor = {
+						"caixa": caixa,
+						"movel": movel,
+						"nivel": nivel,
+						"produto": produto,
+						"categoria": categoria,
+					}
 	return melhor
+
+
+func _processar_abastecendo_loja(delta: float) -> void:
+	if caixas_no_carrinho.is_empty():
+		_reiniciar_ocioso()
+		return
+	if not _alvo_abastecimento_valido():
+		_selecionar_proximo_alvo_abastecimento()
+		return
+	_seguir_rota(delta)
+	if not _rota.is_empty():
+		return
+	if _distancia_horizontal(_destino_atual) > TOLERANCIA_CHEGADA:
+		return
+	_tempo_abastecimento -= delta
+	if _tempo_abastecimento > 0.0:
+		return
+	_tempo_abastecimento = INTERVALO_ABASTECIMENTO
+	_abastecer_uma_unidade()
+
+
+func _alvo_abastecimento_valido() -> bool:
+	if _caixa_ativa == null or not is_instance_valid(_caixa_ativa) or _caixa_ativa.is_queued_for_deletion():
+		return false
+	if _quantidade_da_caixa(_caixa_ativa) <= 0:
+		return false
+	if _movel_alvo == null or not is_instance_valid(_movel_alvo) or _movel_alvo.is_queued_for_deletion():
+		return false
+	if _nivel_alvo < 0:
+		return false
+	if not _nivel_aceita_produto(_movel_alvo, _nivel_alvo, _produto_caixa, _categoria_caixa):
+		return false
+	return true
+
+
+func _abastecer_uma_unidade() -> void:
+	if not _alvo_abastecimento_valido():
+		_selecionar_proximo_alvo_abastecimento()
+		return
+	var caixa: Node3D = _caixa_ativa
+	var movel: Node3D = _movel_alvo
+	var nivel: int = _nivel_alvo
+	if not movel.has_method("adicionar_produto_no_nivel"):
+		_selecionar_proximo_alvo_abastecimento()
+		return
+	var adicionou: bool = bool(movel.call("adicionar_produto_no_nivel", nivel, _produto_caixa, _categoria_caixa))
+	if not adicionou:
+		_selecionar_proximo_alvo_abastecimento()
+		return
+	var restante: int = _quantidade_da_caixa(caixa) - 1
+	caixa.set("quantidade", restante)
+	if restante <= 0:
+		_remover_caixa_do_carrinho(caixa)
+		_selecionar_proximo_alvo_abastecimento()
+		return
+	if not _nivel_aceita_produto(movel, nivel, _produto_caixa, _categoria_caixa):
+		_selecionar_proximo_alvo_abastecimento()
+
+
+func _remover_caixa_do_carrinho(caixa: Node3D) -> void:
+	if caixa != null:
+		caixas_no_carrinho.erase(caixa)
+		if is_instance_valid(caixa):
+			caixa.queue_free()
+	_reorganizar_caixas_nos_slots()
+
+
+func _reorganizar_caixas_nos_slots() -> void:
+	for i in range(caixas_no_carrinho.size()):
+		if i >= _slots_carrinho.size():
+			break
+		var caixa: Node3D = caixas_no_carrinho[i]
+		if caixa == null or not is_instance_valid(caixa):
+			continue
+		var slot: Node3D = _slots_carrinho[i]
+		if slot == null or not is_instance_valid(slot):
+			continue
+		if caixa.get_parent() == slot:
+			continue
+		if caixa.has_method("soltar"):
+			caixa.call("soltar")
+		if caixa.has_method("pegar"):
+			caixa.call("pegar", slot)
+			caixa.scale = Vector3.ONE * ESCALA_CAIXA_CARRINHO
+
+
+func _iniciar_devolucao_sobras() -> void:
+	_movel_alvo = null
+	_nivel_alvo = -1
+	_caixa_ativa = null
+	_produto_caixa = ""
+	_categoria_caixa = ""
+	_tempo_abastecimento = 0.0
+	_destino_atual = _obter_ponto_descarga()
+	_rota = _construir_rota(global_position, _destino_atual)
+	estado = Estado.DEVOLVENDO_SOBRAS
+
+
+func _processar_devolvendo_sobras(delta: float) -> void:
+	if caixas_no_carrinho.is_empty():
+		_reiniciar_ocioso()
+		return
+	_seguir_rota(delta)
+	if _rota.is_empty() and _distancia_horizontal(_destino_atual) <= TOLERANCIA_ENTREGA:
+		_depositar_sobras_na_descarga()
+		_reiniciar_ocioso()
+
+
+func _depositar_sobras_na_descarga() -> void:
+	var restantes: Array[Node3D] = []
+	for caixa_variant in caixas_no_carrinho:
+		if caixa_variant != null and is_instance_valid(caixa_variant):
+			restantes.append(caixa_variant)
+	caixas_no_carrinho.clear()
+	for caixa in restantes:
+		var ponto: Vector3 = _obter_ponto_descarga()
+		caixa.call("soltar")
+		caixa.global_position = ponto + Vector3(0.0, ALTURA_CAIXA_DEPOSITADA, 0.0)
+		caixa.global_rotation = Vector3.ZERO
+		caixa.scale = Vector3.ONE
+		var corpo: RigidBody3D = caixa as RigidBody3D
+		if corpo != null:
+			corpo.linear_velocity = Vector3.ZERO
+			corpo.angular_velocity = Vector3.ZERO
+			corpo.sleeping = false
+
+
+func _reiniciar_ocioso() -> void:
+	estado = Estado.OCIOSO
+	_caixa = null
+	_caixa_alvo = null
+	_caixa_ativa = null
+	_movel_alvo = null
+	_nivel_alvo = -1
+	_produto_caixa = ""
+	_categoria_caixa = ""
+	_rota.clear()
+	_destino_atual = Vector3.ZERO
+	_tempo_ocioso = 0.0
+	_tempo_abastecimento = 0.0
 
 
 func _existe_movel_para(produto: String, categoria: String) -> bool:
@@ -227,40 +647,6 @@ func _existe_movel_para(produto: String, categoria: String) -> bool:
 			if _nivel_disponivel_no_movel(movel, produto, categoria) >= 0:
 				return true
 	return false
-
-
-func _escolher_alvo_para(produto: String, categoria: String) -> Dictionary:
-	if not is_inside_tree():
-		return {}
-	var melhor_movel: Node3D = null
-	var melhor_nivel: int = -1
-	var melhor_quantidade: int = 2147483647
-	var melhor_distancia: float = INF
-	for grupo in GRUPOS_MOVEIS:
-		for movel_variant in get_tree().get_nodes_in_group(grupo):
-			if movel_variant == null or not is_instance_valid(movel_variant) or not (movel_variant is Node3D):
-				continue
-			var movel: Node3D = movel_variant as Node3D
-			if movel.is_queued_for_deletion():
-				continue
-			var nivel: int = _nivel_disponivel_no_movel(movel, produto, categoria)
-			if nivel < 0:
-				continue
-			var quantidade_nivel: int = _quantidade_no_nivel(movel, nivel)
-			var ponto_frente: Vector3 = _ponto_frente_movel(movel)
-			var distancia: float = _distancia_horizontal(ponto_frente)
-			# Prioriza o nível com menor estoque; distância só desempata.
-			if (
-				quantidade_nivel < melhor_quantidade
-				or (quantidade_nivel == melhor_quantidade and distancia < melhor_distancia)
-			):
-				melhor_quantidade = quantidade_nivel
-				melhor_distancia = distancia
-				melhor_movel = movel
-				melhor_nivel = nivel
-	if melhor_movel == null:
-		return {}
-	return {"movel": melhor_movel, "nivel": melhor_nivel}
 
 
 func _nivel_disponivel_no_movel(movel: Node3D, produto: String, categoria: String) -> int:
@@ -350,190 +736,6 @@ func _ponto_frente_movel(movel: Node3D) -> Vector3:
 	return ponto
 
 
-func _processar_indo_caixa(delta: float) -> void:
-	if (
-		_caixa_alvo == null
-		or not is_instance_valid(_caixa_alvo)
-		or _caixa_alvo.is_queued_for_deletion()
-		or _caixa_esta_carregada(_caixa_alvo)
-		or _quantidade_da_caixa(_caixa_alvo) <= 0
-	):
-		_caixa_alvo = null
-		_reiniciar_ocioso()
-		return
-	_destino_atual = Vector3(_caixa_alvo.global_position.x, 0.0, _caixa_alvo.global_position.z)
-	_seguir_rota(delta)
-	if _rota.is_empty() and _distancia_horizontal(_caixa_alvo.global_position) <= DISTANCIA_PEGAR_CAIXA:
-		_pegar_caixa_alvo()
-
-
-func _pegar_caixa_alvo() -> void:
-	var caixa: RigidBody3D = _caixa_alvo
-	_caixa_alvo = null
-	if caixa == null or not is_instance_valid(caixa) or caixa.is_queued_for_deletion():
-		_reiniciar_ocioso()
-		return
-	if _caixa_esta_carregada(caixa) or _quantidade_da_caixa(caixa) <= 0:
-		_reiniciar_ocioso()
-		return
-	if suporte_mao == null or not is_instance_valid(suporte_mao):
-		_reiniciar_ocioso()
-		return
-	caixa.call("pegar", suporte_mao)
-	if not _caixa_esta_carregada(caixa):
-		_reiniciar_ocioso()
-		return
-	_caixa = caixa
-	_produto_caixa = _caixa_produto(caixa)
-	_categoria_caixa = _caixa_categoria(caixa)
-	_ir_para_movel_ou_devolver()
-
-
-func _processar_indo_prateleira(delta: float) -> void:
-	if _caixa == null or not is_instance_valid(_caixa):
-		_caixa = null
-		_reiniciar_ocioso()
-		return
-	if _movel_alvo == null or not is_instance_valid(_movel_alvo) or _movel_alvo.is_queued_for_deletion():
-		_procurar_proximo_destino()
-		return
-	if _nivel_alvo < 0 or not _nivel_aceita_produto(_movel_alvo, _nivel_alvo, _produto_caixa, _categoria_caixa):
-		_procurar_proximo_destino()
-		return
-	_seguir_rota(delta)
-	if _rota.is_empty() and _distancia_horizontal(_destino_atual) <= TOLERANCIA_CHEGADA:
-		estado = Estado.ABASTECENDO
-		_tempo_abastecimento = 0.0
-
-
-func _processar_abastecendo(delta: float) -> void:
-	if _caixa == null or not is_instance_valid(_caixa):
-		_caixa = null
-		_reiniciar_ocioso()
-		return
-	if _quantidade_da_caixa(_caixa) <= 0:
-		_destruir_caixa_atual()
-		_reiniciar_ocioso()
-		return
-	if _movel_alvo == null or not is_instance_valid(_movel_alvo) or _movel_alvo.is_queued_for_deletion():
-		_procurar_proximo_destino()
-		return
-	_tempo_abastecimento -= delta
-	if _tempo_abastecimento > 0.0:
-		return
-	_tempo_abastecimento = INTERVALO_ABASTECIMENTO
-	_abastecer_uma_unidade()
-
-
-func _abastecer_uma_unidade() -> void:
-	if _caixa == null or not is_instance_valid(_caixa):
-		_caixa = null
-		_reiniciar_ocioso()
-		return
-	if (
-		_movel_alvo == null
-		or not is_instance_valid(_movel_alvo)
-		or _nivel_alvo < 0
-		or not _nivel_aceita_produto(_movel_alvo, _nivel_alvo, _produto_caixa, _categoria_caixa)
-	):
-		_procurar_proximo_destino()
-		return
-	if not _movel_alvo.has_method("adicionar_produto_no_nivel"):
-		_procurar_proximo_destino()
-		return
-	var adicionou: bool = bool(_movel_alvo.call("adicionar_produto_no_nivel", _nivel_alvo, _produto_caixa, _categoria_caixa))
-	if not adicionou:
-		_procurar_proximo_destino()
-		return
-	var restante: int = _quantidade_da_caixa(_caixa) - 1
-	_caixa.set("quantidade", restante)
-	if restante <= 0:
-		_destruir_caixa_atual()
-		_reiniciar_ocioso()
-		return
-	if not _nivel_aceita_produto(_movel_alvo, _nivel_alvo, _produto_caixa, _categoria_caixa):
-		_procurar_proximo_destino()
-
-
-func _procurar_proximo_destino() -> void:
-	_ir_para_movel_ou_devolver()
-
-
-func _ir_para_movel_ou_devolver() -> void:
-	if _caixa == null or not is_instance_valid(_caixa):
-		_caixa = null
-		_reiniciar_ocioso()
-		return
-	var escolha: Dictionary = _escolher_alvo_para(_produto_caixa, _categoria_caixa)
-	if escolha.is_empty():
-		_iniciar_devolucao_caixa()
-		return
-	var movel_escolhido: Variant = escolha.get("movel", null)
-	if movel_escolhido == null or not (movel_escolhido is Node3D):
-		_iniciar_devolucao_caixa()
-		return
-	_movel_alvo = movel_escolhido as Node3D
-	_nivel_alvo = int(escolha.get("nivel", -1))
-	if _nivel_alvo < 0:
-		_iniciar_devolucao_caixa()
-		return
-	_destino_atual = _ponto_frente_movel(_movel_alvo)
-	_rota = _construir_rota(global_position, _destino_atual)
-	estado = Estado.INDO_PRATELEIRA
-
-
-func _iniciar_devolucao_caixa() -> void:
-	_movel_alvo = null
-	_nivel_alvo = -1
-	_destino_atual = _obter_ponto_descarga()
-	_rota = _construir_rota(global_position, _destino_atual)
-	estado = Estado.DEVOLVENDO_CAIXA
-
-
-func _processar_devolvendo_caixa(delta: float) -> void:
-	if _caixa == null or not is_instance_valid(_caixa):
-		_caixa = null
-		_reiniciar_ocioso()
-		return
-	_seguir_rota(delta)
-	if _rota.is_empty() and _distancia_horizontal(_destino_atual) <= TOLERANCIA_ENTREGA:
-		_soltar_caixa_na_descarga()
-		_reiniciar_ocioso()
-
-
-func _soltar_caixa_na_descarga() -> void:
-	if _caixa == null or not is_instance_valid(_caixa):
-		_caixa = null
-		return
-	var caixa: RigidBody3D = _caixa
-	_caixa = null
-	caixa.call("soltar")
-	caixa.global_position = _destino_atual + Vector3(0.0, ALTURA_CAIXA_DEPOSITADA, 0.0)
-	caixa.global_rotation = Vector3.ZERO
-	caixa.linear_velocity = Vector3.ZERO
-	caixa.angular_velocity = Vector3.ZERO
-	caixa.sleeping = false
-
-
-func _reiniciar_ocioso() -> void:
-	estado = Estado.OCIOSO
-	_caixa_alvo = null
-	_movel_alvo = null
-	_nivel_alvo = -1
-	_produto_caixa = ""
-	_categoria_caixa = ""
-	_rota.clear()
-	_destino_atual = Vector3.ZERO
-	_tempo_ocioso = 0.0
-	_tempo_abastecimento = 0.0
-
-
-func _destruir_caixa_atual() -> void:
-	if _caixa != null and is_instance_valid(_caixa):
-		_caixa.queue_free()
-	_caixa = null
-
-
 func _quantidade_da_caixa(caixa: Object) -> int:
 	if caixa == null:
 		return 0
@@ -597,6 +799,9 @@ func _ponto_tem_caixa(ponto: Vector3) -> bool:
 		return false
 	for no in get_tree().get_nodes_in_group("interagivel"):
 		if no == null or not is_instance_valid(no) or not (no is Node3D):
+			continue
+		# Caixas ainda presas ao carrinho/à mão não ocupam um slot do chão.
+		if _caixa_esta_carregada(no):
 			continue
 		var no3d: Node3D = no as Node3D
 		var dx: float = no3d.global_position.x - ponto.x
