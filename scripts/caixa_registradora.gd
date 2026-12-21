@@ -10,10 +10,44 @@ const ESPACO_FILA = 0.85
 const PONTO_APROXIMACAO_LOCAL = Vector3(0.0, 0.0, 3.6)
 
 const NOTAS_ENTREGA = [20.0, 50.0, 100.0]
-const NOTAS_TROCO: Array[float] = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
-const NOMES_NOTAS_TROCO: Array[String] = ["R$ 1", "R$ 2", "R$ 5", "R$ 10", "R$ 20", "R$ 50"]
-const MOEDAS_TROCO: Array[float] = [0.05, 0.10, 0.25, 0.50]
-const NOMES_MOEDAS_TROCO: Array[String] = ["R$ 0,05", "R$ 0,10", "R$ 0,25", "R$ 0,50"]
+
+# Gaveta de dinheiro: fileira superior de cédulas e fileira inferior de moedas.
+const VALORES_CEDULAS: Array[float] = [2.0, 5.0, 10.0, 20.0, 50.0]
+const TEXTOS_CEDULAS: Array[String] = ["R$ 2", "R$ 5", "R$ 10", "R$ 20", "R$ 50"]
+const CORES_CEDULAS: Array[Color] = [
+	Color(0.62, 0.75, 0.88),
+	Color(0.76, 0.67, 0.90),
+	Color(0.91, 0.58, 0.53),
+	Color(0.96, 0.84, 0.44),
+	Color(0.87, 0.68, 0.40),
+]
+const BORDAS_CEDULAS: Array[Color] = [
+	Color(0.30, 0.44, 0.60),
+	Color(0.44, 0.35, 0.62),
+	Color(0.60, 0.26, 0.22),
+	Color(0.64, 0.50, 0.14),
+	Color(0.53, 0.36, 0.15),
+]
+
+const VALORES_MOEDAS: Array[float] = [0.05, 0.10, 0.25, 0.50, 1.0]
+const TEXTOS_MOEDAS: Array[String] = ["5¢", "10¢", "25¢", "50¢", "R$ 1"]
+const CORES_MOEDAS: Array[Color] = [
+	Color(0.82, 0.54, 0.38),
+	Color(0.92, 0.78, 0.40),
+	Color(0.95, 0.84, 0.48),
+	Color(0.84, 0.87, 0.90),
+	Color(0.93, 0.84, 0.55),
+]
+const BORDAS_MOEDAS: Array[Color] = [
+	Color(0.54, 0.31, 0.20),
+	Color(0.62, 0.47, 0.15),
+	Color(0.66, 0.51, 0.17),
+	Color(0.54, 0.58, 0.62),
+	Color(0.72, 0.76, 0.80),
+]
+
+const ALTURA_MAXIMA_LISTA_ITENS: float = 110.0
+const ALTURA_LINHA_ITEM: float = 20.0
 const TOLERANCIA_VALOR = 0.005
 const MAX_DIGITOS_CARTAO = 6
 const MAX_CASAS_DECIMAIS_CARTAO: int = 2
@@ -45,6 +79,9 @@ var _entrada_cartao: String = ""
 # Nós da interface.
 var _canvas: CanvasLayer
 var _ui: Control
+var _painel: PanelContainer
+var _titulo_itens: Label
+var _rolagem_itens: ScrollContainer
 var _lista_itens: VBoxContainer
 var _label_total: Label
 var _label_forma: Label
@@ -54,6 +91,7 @@ var _secao_dinheiro: VBoxContainer
 var _label_entregue: Label
 var _label_troco_necessario: Label
 var _label_troco_selecionado: Label
+var _gaveta: PanelContainer
 var _botao_confirmar_dinheiro: Button
 var _label_status: Label
 
@@ -367,40 +405,54 @@ func _montar_interface() -> void:
 
 	var painel: PanelContainer = PanelContainer.new()
 	painel.name = "Janela"
+	_painel = painel
+	painel.custom_minimum_size = Vector2(600.0, 0.0)
 	var estilo: StyleBoxFlat = StyleBoxFlat.new()
 	estilo.bg_color = Color(0.11, 0.13, 0.17, 0.97)
 	estilo.border_color = Color(0.35, 0.75, 0.55)
 	estilo.set_border_width_all(2)
 	estilo.set_corner_radius_all(10)
-	estilo.set_content_margin_all(24)
+	estilo.set_content_margin_all(14)
 	painel.add_theme_stylebox_override("panel", estilo)
 	centro.add_child(painel)
 
 	var coluna: VBoxContainer = VBoxContainer.new()
 	coluna.name = "Conteudo"
 	coluna.custom_minimum_size = Vector2(560.0, 0.0)
-	coluna.add_theme_constant_override("separation", 10)
+	coluna.add_theme_constant_override("separation", 8)
 	painel.add_child(coluna)
 
-	var titulo: Label = _criar_rotulo("Caixa Registradora - Atendimento", 26, Color(1.0, 0.88, 0.35))
+	var titulo: Label = _criar_rotulo("Caixa Registradora - Atendimento", 22, Color(1.0, 0.88, 0.35))
 	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coluna.add_child(titulo)
 
-	var titulo_itens: Label = _criar_rotulo("Itens da Compra", 17, Color(0.75, 0.80, 0.88))
-	titulo_itens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	coluna.add_child(titulo_itens)
+	_titulo_itens = _criar_rotulo("Itens da Compra", 14, Color(0.75, 0.80, 0.88))
+	_titulo_itens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coluna.add_child(_titulo_itens)
+
+	# A lista fica dentro de um scroll compacto: nunca cresce além da tela,
+	# mesmo quando o cliente leva todos os produtos disponíveis.
+	_rolagem_itens = ScrollContainer.new()
+	_rolagem_itens.name = "RolagemItens"
+	_rolagem_itens.custom_minimum_size = Vector2(0.0, ALTURA_MAXIMA_LISTA_ITENS)
+	_rolagem_itens.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rolagem_itens.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_rolagem_itens.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	coluna.add_child(_rolagem_itens)
 
 	_lista_itens = VBoxContainer.new()
-	_lista_itens.add_theme_constant_override("separation", 2)
-	coluna.add_child(_lista_itens)
+	_lista_itens.name = "ListaItens"
+	_lista_itens.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lista_itens.add_theme_constant_override("separation", 0)
+	_rolagem_itens.add_child(_lista_itens)
 
 	coluna.add_child(HSeparator.new())
 
-	_label_total = _criar_rotulo("Total a Pagar: R$ 0.00", 24, Color(1.0, 0.88, 0.35))
+	_label_total = _criar_rotulo("Total a Pagar: R$ 0.00", 20, Color(1.0, 0.88, 0.35))
 	_label_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coluna.add_child(_label_total)
 
-	_label_forma = _criar_rotulo("Forma de pagamento: Cartão", 19, Color(0.68, 0.95, 0.70))
+	_label_forma = _criar_rotulo("Forma de pagamento: Cartão", 16, Color(0.68, 0.95, 0.70))
 	_label_forma.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coluna.add_child(_label_forma)
 
@@ -411,12 +463,12 @@ func _montar_interface() -> void:
 
 	coluna.add_child(HSeparator.new())
 
-	_label_status = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
+	_label_status = _criar_rotulo("", 14, Color(0.88, 0.92, 1.0))
 	_label_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	coluna.add_child(_label_status)
 
-	var botao_sair: Button = _criar_botao("Sair do Caixa [ESC]", Vector2(220.0, 44.0))
+	var botao_sair: Button = _criar_botao("Sair do Caixa [ESC]", Vector2(220.0, 38.0))
 	botao_sair.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	botao_sair.pressed.connect(fechar_atendimento)
 	coluna.add_child(botao_sair)
@@ -428,7 +480,7 @@ func _montar_secao_cartao(coluna: VBoxContainer) -> void:
 	_secao_cartao.add_theme_constant_override("separation", 8)
 	coluna.add_child(_secao_cartao)
 
-	_label_valor_digitado = _criar_rotulo("Valor digitado: R$ 0.00", 22, Color(1.0, 1.0, 1.0))
+	_label_valor_digitado = _criar_rotulo("Valor digitado: R$ 0.00", 19, Color(1.0, 1.0, 1.0))
 	_label_valor_digitado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_secao_cartao.add_child(_label_valor_digitado)
 
@@ -436,94 +488,180 @@ func _montar_secao_cartao(coluna: VBoxContainer) -> void:
 	teclado.name = "TecladoNumerico"
 	teclado.columns = 3
 	teclado.add_theme_constant_override("h_separation", 8)
-	teclado.add_theme_constant_override("v_separation", 8)
+	teclado.add_theme_constant_override("v_separation", 6)
 	teclado.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_secao_cartao.add_child(teclado)
 
 	for numero in range(1, 10):
 		var texto_numero: String = str(numero)
-		var botao_numero: Button = _criar_botao(texto_numero, Vector2(130.0, 46.0))
+		var botao_numero: Button = _criar_botao(texto_numero, Vector2(130.0, 40.0))
 		botao_numero.pressed.connect(_ao_digitar_digito.bind(texto_numero))
 		teclado.add_child(botao_numero)
 
-	var botao_virgula: Button = _criar_botao(",", Vector2(130.0, 46.0))
+	var botao_virgula: Button = _criar_botao(",", Vector2(130.0, 40.0))
 	botao_virgula.name = "BotaoVirgula"
 	botao_virgula.pressed.connect(_ao_digitar_virgula)
 	teclado.add_child(botao_virgula)
 
-	var botao_zero: Button = _criar_botao("0", Vector2(130.0, 46.0))
+	var botao_zero: Button = _criar_botao("0", Vector2(130.0, 40.0))
 	botao_zero.pressed.connect(_ao_digitar_digito.bind("0"))
 	teclado.add_child(botao_zero)
 
-	var botao_limpar: Button = _criar_botao("Limpar", Vector2(130.0, 46.0))
+	var botao_limpar: Button = _criar_botao("Limpar", Vector2(130.0, 40.0))
 	botao_limpar.pressed.connect(_ao_limpar_cartao)
 	teclado.add_child(botao_limpar)
 
-	var botao_confirmar: Button = _criar_botao("Confirmar", Vector2(260.0, 46.0))
+	var botao_confirmar: Button = _criar_botao("Confirmar", Vector2(260.0, 42.0))
 	botao_confirmar.name = "BotaoConfirmarCartao"
 	botao_confirmar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	botao_confirmar.pressed.connect(_ao_confirmar_cartao)
 	_secao_cartao.add_child(botao_confirmar)
 
 
+func _criar_estilo_gaveta(cor_fundo: Color, cor_borda: Color, raio: int, largura_borda: int) -> StyleBoxFlat:
+	var estilo: StyleBoxFlat = StyleBoxFlat.new()
+	estilo.bg_color = cor_fundo
+	estilo.border_color = cor_borda
+	estilo.set_border_width_all(largura_borda)
+	estilo.set_corner_radius_all(raio)
+	estilo.content_margin_left = 4.0
+	estilo.content_margin_right = 4.0
+	estilo.content_margin_top = 2.0
+	estilo.content_margin_bottom = 2.0
+	return estilo
+
+
+## Cria um botão de cédula/moeda da gaveta. Clique esquerdo soma o valor e
+## clique direito subtrai, o que facilita corrigir uma nota clicada a mais.
+func _criar_botao_valor(texto: String, valor: float, cor: Color, cor_borda: Color, raio: int, tamanho_fonte: int, minimo: Vector2) -> Button:
+	var botao: Button = Button.new()
+	botao.text = texto
+	botao.custom_minimum_size = minimo
+	botao.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	botao.focus_mode = Control.FOCUS_NONE
+	botao.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	botao.tooltip_text = "%s\nClique esquerdo: adicionar\nClique direito: subtrair" % texto
+
+	var cor_texto: Color = Color(0.07, 0.08, 0.10)
+	if cor.get_luminance() < 0.55:
+		cor_texto = Color(1.0, 1.0, 1.0)
+	botao.add_theme_font_size_override("font_size", tamanho_fonte)
+	botao.add_theme_color_override("font_color", cor_texto)
+	botao.add_theme_color_override("font_hover_color", cor_texto)
+	botao.add_theme_color_override("font_pressed_color", cor_texto)
+	botao.add_theme_color_override("font_focus_color", cor_texto)
+	botao.add_theme_stylebox_override("normal", _criar_estilo_gaveta(cor, cor_borda, raio, 2))
+	botao.add_theme_stylebox_override("hover", _criar_estilo_gaveta(cor.lightened(0.12), cor_borda.lightened(0.18), raio, 2))
+	botao.add_theme_stylebox_override("pressed", _criar_estilo_gaveta(cor.darkened(0.12), cor_borda, raio, 2))
+	botao.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+	botao.pressed.connect(_adicionar_troco.bind(valor))
+	botao.gui_input.connect(_ao_clique_gaveta.bind(valor))
+	return botao
+
+
+func _montar_gaveta_dinheiro(pai: VBoxContainer) -> void:
+	_gaveta = PanelContainer.new()
+	_gaveta.name = "GavetaDinheiro"
+	var estilo: StyleBoxFlat = StyleBoxFlat.new()
+	estilo.bg_color = Color(0.16, 0.17, 0.20)
+	estilo.border_color = Color(0.30, 0.32, 0.37)
+	estilo.set_border_width_all(2)
+	estilo.set_corner_radius_all(8)
+	estilo.set_content_margin_all(10)
+	_gaveta.add_theme_stylebox_override("panel", estilo)
+	pai.add_child(_gaveta)
+
+	var divisorias: VBoxContainer = VBoxContainer.new()
+	divisorias.name = "Divisorias"
+	divisorias.add_theme_constant_override("separation", 6)
+	_gaveta.add_child(divisorias)
+
+	# Fileira superior: cédulas do Real em formato retangular.
+	var fileira_cedulas: HBoxContainer = HBoxContainer.new()
+	fileira_cedulas.name = "FileiraCedulas"
+	fileira_cedulas.add_theme_constant_override("separation", 8)
+	divisorias.add_child(fileira_cedulas)
+
+	for i in range(VALORES_CEDULAS.size()):
+		var botao_cedula: Button = _criar_botao_valor(
+			TEXTOS_CEDULAS[i],
+			VALORES_CEDULAS[i],
+			CORES_CEDULAS[i],
+			BORDAS_CEDULAS[i],
+			5,
+			20,
+			Vector2(0.0, 52.0)
+		)
+		botao_cedula.name = "Cedula_%d" % i
+		fileira_cedulas.add_child(botao_cedula)
+
+	# Fileira inferior: moedas circulares do Real.
+	var fileira_moedas: HBoxContainer = HBoxContainer.new()
+	fileira_moedas.name = "FileiraMoedas"
+	fileira_moedas.add_theme_constant_override("separation", 8)
+	divisorias.add_child(fileira_moedas)
+
+	for i in range(VALORES_MOEDAS.size()):
+		var celula: CenterContainer = CenterContainer.new()
+		celula.name = "CompartimentoMoeda_%d" % i
+		celula.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fileira_moedas.add_child(celula)
+
+		var botao_moeda: Button = _criar_botao_valor(
+			TEXTOS_MOEDAS[i],
+			VALORES_MOEDAS[i],
+			CORES_MOEDAS[i],
+			BORDAS_MOEDAS[i],
+			26,
+			15,
+			Vector2(52.0, 52.0)
+		)
+		botao_moeda.name = "Moeda_%d" % i
+		botao_moeda.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		celula.add_child(botao_moeda)
+
+	var dica: Label = _criar_rotulo("Clique: somar • Clique direito: subtrair", 12, Color(0.70, 0.74, 0.80))
+	dica.name = "DicaGaveta"
+	dica.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	divisorias.add_child(dica)
+
+
 func _montar_secao_dinheiro(coluna: VBoxContainer) -> void:
 	_secao_dinheiro = VBoxContainer.new()
 	_secao_dinheiro.name = "SecaoDinheiro"
-	_secao_dinheiro.add_theme_constant_override("separation", 8)
+	_secao_dinheiro.add_theme_constant_override("separation", 6)
 	coluna.add_child(_secao_dinheiro)
 
-	_label_entregue = _criar_rotulo("Cliente entregou: R$ 0.00", 19, Color(1.0, 1.0, 1.0))
+	_label_entregue = _criar_rotulo("Cliente entregou: R$ 0.00", 16, Color(1.0, 1.0, 1.0))
 	_label_entregue.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_secao_dinheiro.add_child(_label_entregue)
 
-	_label_troco_necessario = _criar_rotulo("Troco Necessário: R$ 0.00", 20, Color(1.0, 0.88, 0.35))
+	_label_troco_necessario = _criar_rotulo("Troco Necessário: R$ 0.00", 17, Color(1.0, 0.88, 0.35))
 	_label_troco_necessario.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_secao_dinheiro.add_child(_label_troco_necessario)
 
-	_label_troco_selecionado = _criar_rotulo("Troco Selecionado: R$ 0.00", 20, Color(0.68, 0.95, 0.70))
+	_label_troco_selecionado = _criar_rotulo("Troco Selecionado: R$ 0.00", 17, Color(0.68, 0.95, 0.70))
 	_label_troco_selecionado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_secao_dinheiro.add_child(_label_troco_selecionado)
 
-	var grade_notas: GridContainer = GridContainer.new()
-	grade_notas.name = "GradeNotas"
-	grade_notas.columns = 3
-	grade_notas.add_theme_constant_override("h_separation", 8)
-	grade_notas.add_theme_constant_override("v_separation", 8)
-	grade_notas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_secao_dinheiro.add_child(grade_notas)
+	_montar_gaveta_dinheiro(_secao_dinheiro)
 
-	for i in range(NOTAS_TROCO.size()):
-		var valor_nota: float = NOTAS_TROCO[i]
-		var texto_nota: String = NOMES_NOTAS_TROCO[i]
-		var botao_nota: Button = _criar_botao(texto_nota, Vector2(160.0, 44.0))
-		botao_nota.pressed.connect(_adicionar_troco.bind(valor_nota))
-		grade_notas.add_child(botao_nota)
+	var linha_botoes: HBoxContainer = HBoxContainer.new()
+	linha_botoes.name = "BotoesDinheiro"
+	linha_botoes.add_theme_constant_override("separation", 10)
+	linha_botoes.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_secao_dinheiro.add_child(linha_botoes)
 
-	# Fileira de moedas para completar trocos com centavos.
-	var grade_moedas: GridContainer = GridContainer.new()
-	grade_moedas.name = "GradeMoedas"
-	grade_moedas.columns = 4
-	grade_moedas.add_theme_constant_override("h_separation", 8)
-	grade_moedas.add_theme_constant_override("v_separation", 8)
-	grade_moedas.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_secao_dinheiro.add_child(grade_moedas)
-
-	for i in range(MOEDAS_TROCO.size()):
-		var valor_moeda: float = MOEDAS_TROCO[i]
-		var texto_moeda: String = NOMES_MOEDAS_TROCO[i]
-		var botao_moeda: Button = _criar_botao(texto_moeda, Vector2(124.0, 42.0))
-		botao_moeda.pressed.connect(_adicionar_troco.bind(valor_moeda))
-		grade_moedas.add_child(botao_moeda)
-
-	var botao_zerar: Button = _criar_botao("Zerar Troco", Vector2(200.0, 42.0))
-	botao_zerar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var botao_zerar: Button = _criar_botao("Zerar Troco", Vector2(190.0, 40.0))
+	botao_zerar.name = "BotaoZerarTroco"
 	botao_zerar.pressed.connect(_ao_zerar_troco)
-	_secao_dinheiro.add_child(botao_zerar)
+	linha_botoes.add_child(botao_zerar)
 
-	_botao_confirmar_dinheiro = _criar_botao("Confirmar Pagamento", Vector2(260.0, 46.0))
-	_botao_confirmar_dinheiro.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_botao_confirmar_dinheiro = _criar_botao("Confirmar Pagamento", Vector2(250.0, 40.0))
+	_botao_confirmar_dinheiro.name = "BotaoConfirmarDinheiro"
 	_botao_confirmar_dinheiro.pressed.connect(_ao_confirmar_dinheiro)
-	_secao_dinheiro.add_child(_botao_confirmar_dinheiro)
+	linha_botoes.add_child(_botao_confirmar_dinheiro)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -614,19 +752,78 @@ func fechar_atendimento() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-func _preencher_atendimento(cliente) -> void:
-	if _lista_itens != null:
-		for filho in _lista_itens.get_children():
-			_lista_itens.remove_child(filho)
-			filho.queue_free()
+## Agrupa itens iguais (mesmo nome e mesmo preço unitário) para não estourar a
+## altura da lista quando o cliente leva 15 ou 20 unidades.
+func _agrupar_itens(itens: Array) -> Array[Dictionary]:
+	var grupos: Array[Dictionary] = []
+	var posicoes: Dictionary = {}
+	for item_variant in itens:
+		if typeof(item_variant) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = item_variant as Dictionary
+		var nome: String = str(item.get("nome", "Produto"))
+		var preco: float = float(item.get("preco", 0.0))
+		var chave: String = "%s|%d" % [nome, roundi(preco * 100.0)]
+		if posicoes.has(chave):
+			var indice: int = int(posicoes[chave])
+			grupos[indice]["quantidade"] = int(grupos[indice]["quantidade"]) + 1
+		else:
+			posicoes[chave] = grupos.size()
+			grupos.append({
+				"nome": nome,
+				"preco": preco,
+				"quantidade": 1,
+			})
+	return grupos
 
-		var itens: Array = cliente.itens
-		for item in itens:
-			var nome: String = str(item.get("nome", "Produto"))
-			var preco: float = float(item.get("preco", 0.0))
-			var linha: Label = _criar_rotulo("%s — R$ %.2f" % [nome, preco], 17, Color(0.92, 0.94, 0.98))
-			linha.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			_lista_itens.add_child(linha)
+
+func _preencher_lista_itens(cliente) -> void:
+	if _lista_itens == null:
+		return
+
+	for filho in _lista_itens.get_children():
+		_lista_itens.remove_child(filho)
+		filho.queue_free()
+
+	var itens: Array = []
+	if cliente != null and is_instance_valid(cliente):
+		itens = cliente.itens
+	var grupos: Array[Dictionary] = _agrupar_itens(itens)
+	var total_unidades: int = 0
+
+	for grupo in grupos:
+		var nome: String = str(grupo["nome"])
+		var quantidade: int = int(grupo["quantidade"])
+		var subtotal: float = float(grupo["preco"]) * float(quantidade)
+		total_unidades += quantidade
+		var texto: String = "%s x%d — R$ %.2f" % [nome, quantidade, subtotal]
+		var linha: Label = _criar_rotulo(texto, 15, Color(0.92, 0.94, 0.98))
+		linha.name = "ItemCompra"
+		linha.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		linha.custom_minimum_size = Vector2(0.0, ALTURA_LINHA_ITEM)
+		linha.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_lista_itens.add_child(linha)
+
+	if _titulo_itens != null:
+		if total_unidades > 0:
+			_titulo_itens.text = "Itens da Compra (%d itens)" % total_unidades
+		else:
+			_titulo_itens.text = "Itens da Compra"
+
+	_ajustar_altura_lista_itens(grupos.size())
+
+
+## Mantém o scroll curto quando há poucos itens e limita em ALTURA_MAXIMA_LISTA_ITENS.
+func _ajustar_altura_lista_itens(linhas: int) -> void:
+	if _rolagem_itens == null:
+		return
+	var altura: float = float(clampi(linhas, 1, 5)) * ALTURA_LINHA_ITEM + 4.0
+	altura = clampf(altura, ALTURA_LINHA_ITEM + 4.0, ALTURA_MAXIMA_LISTA_ITENS)
+	_rolagem_itens.custom_minimum_size = Vector2(0.0, altura)
+
+
+func _preencher_atendimento(cliente) -> void:
+	_preencher_lista_itens(cliente)
 
 	if _label_total != null:
 		_label_total.text = "Total a Pagar: R$ %.2f" % _total
@@ -740,13 +937,46 @@ func _adicionar_troco(valor: float) -> void:
 		return
 	_troco_selecionado = float(_em_centavos(_troco_selecionado + valor)) / 100.0
 	_atualizar_ui_dinheiro()
+	_definir_status(_mensagem_troco())
+
+
+## Clique direito na gaveta: subtrai o valor da cédula/moeda sem ficar negativo.
+func _remover_troco(valor: float) -> void:
+	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+		return
+	var centavos_atual: int = _em_centavos(_troco_selecionado)
+	if centavos_atual <= 0:
+		_definir_status("Troco já estava zerado. Nada foi subtraído.")
+		return
+	var centavos_valor: int = _em_centavos(valor)
+	var centavos_novo: int = maxi(centavos_atual - centavos_valor, 0)
+	_troco_selecionado = float(centavos_novo) / 100.0
+	_atualizar_ui_dinheiro()
+	var subtraido: float = float(centavos_atual - centavos_novo) / 100.0
+	if centavos_novo == 0 and centavos_atual < centavos_valor:
+		_definir_status("Subtraído R$ %.2f (troco zerado)." % subtraido)
+	else:
+		_definir_status("Subtraído R$ %.2f do troco. %s" % [subtraido, _mensagem_troco()])
+
+
+func _mensagem_troco() -> String:
 	var diferenca_centavos: int = _em_centavos(_troco_necessario) - _em_centavos(_troco_selecionado)
 	if diferenca_centavos == 0:
-		_definir_status("Troco correto! Clique em Confirmar Pagamento.")
-	elif diferenca_centavos > 0:
-		_definir_status("Ainda faltam R$ %.2f no troco." % (float(diferenca_centavos) / 100.0))
-	else:
-		_definir_status("O troco passou do necessário em R$ %.2f. Use Zerar Troco." % (float(-diferenca_centavos) / 100.0))
+		return "Troco correto! Clique em Confirmar Pagamento."
+	if diferenca_centavos > 0:
+		return "Ainda faltam R$ %.2f no troco." % (float(diferenca_centavos) / 100.0)
+	return "O troco passou do necessário em R$ %.2f. Clique direito para subtrair ou use Zerar Troco." % (float(-diferenca_centavos) / 100.0)
+
+
+## Clique direito em cédulas e moedas da gaveta subtrai o valor.
+func _ao_clique_gaveta(evento: InputEvent, valor: float) -> void:
+	if not (evento is InputEventMouseButton):
+		return
+	var clique: InputEventMouseButton = evento as InputEventMouseButton
+	if not clique.pressed or clique.button_index != MOUSE_BUTTON_RIGHT:
+		return
+	_remover_troco(valor)
+	get_viewport().set_input_as_handled()
 
 
 func _ao_zerar_troco() -> void:
