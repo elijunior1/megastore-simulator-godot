@@ -7,6 +7,7 @@ const TAMANHO_PEQUENO: int = 64
 const TAMANHO_MEDIO: int = 128
 const LARGURA_ROTULO: int = 96
 const ALTURA_ROTULO: int = 128
+const TAMANHO_ICONE: int = 48
 
 const COR_REJUNTE_PISO: Color = Color(0.68, 0.70, 0.72)
 const COR_AZULEJO_CLARO: Color = Color(0.92, 0.93, 0.92)
@@ -81,6 +82,7 @@ const ACENTOS_PIXEL: Dictionary = {
 }
 
 static var _cache_materiais: Dictionary = {}
+static var _cache_icones: Dictionary = {}
 
 
 ## Piso interno do supermercado: azulejos claros quadriculados com rejunte.
@@ -558,3 +560,212 @@ static func _gerar_imagem_rotulo_kuatao() -> Image:
 		_preencher_retangulo(imagem, p.x, p.y, p.x + 4, p.y + 4, bolha)
 		_preencher_retangulo(imagem, p.x + 1, p.y + 1, p.x + 3, p.y + 2, Color(0.85, 0.96, 0.80))
 	return imagem
+
+
+## Ícone pequeno (48x48) para a interface do computador, gerado uma única vez
+## e guardado em cache. Cada produto tem uma embalagem/garrafa própria.
+static func obter_icone_produto(nome_produto: String) -> ImageTexture:
+	var nome: String = nome_produto
+	if nome == "Arroz 5kg":
+		nome = "Arroz 1kg"
+	if _cache_icones.has(nome):
+		return _cache_icones[nome] as ImageTexture
+	var imagem: Image = _gerar_imagem_icone_produto(nome)
+	var textura: ImageTexture = ImageTexture.create_from_image(imagem)
+	_cache_icones[nome] = textura
+	return textura
+
+
+static func _gerar_imagem_icone_produto(nome_produto: String) -> Image:
+	var imagem: Image = Image.create_empty(TAMANHO_ICONE, TAMANHO_ICONE, false, Image.FORMAT_RGBA8)
+	imagem.fill_rect(Rect2i(0, 0, TAMANHO_ICONE, TAMANHO_ICONE), Color(0.0, 0.0, 0.0, 0.0))
+	match nome_produto:
+		"Arroz 1kg":
+			_desenhar_icone_arroz_talon(imagem)
+		"Feijão 1kg":
+			_desenhar_icone_feijao_kikaldo(imagem)
+		"Café 500g":
+			_desenhar_icone_cafe_pilaozinho(imagem)
+		"Óleo 900ml":
+			_desenhar_icone_oleo_soyasol(imagem)
+		"Leite 1L":
+			_desenhar_icone_leite_italacao(imagem)
+		"Refrigerante 2L":
+			_desenhar_icone_refrigerante_kuatao(imagem)
+		_:
+			_preencher_retangulo(imagem, 12, 10, 36, 42, Color(0.80, 0.82, 0.86))
+			_preencher_retangulo(imagem, 14, 20, 34, 30, Color(0.25, 0.45, 0.75))
+	return imagem
+
+
+static func _preencher_retangulo_arredondado(imagem: Image, x0: int, y0: int, x1: int, y1: int, cor: Color, raio: int) -> void:
+	var r: int = maxi(raio, 0)
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			var dx: int = 0
+			if x < x0 + r:
+				dx = (x0 + r) - x
+			elif x >= x1 - r:
+				dx = x - (x1 - r - 1)
+			var dy: int = 0
+			if y < y0 + r:
+				dy = (y0 + r) - y
+			elif y >= y1 - r:
+				dy = y - (y1 - r - 1)
+			if dx * dx + dy * dy <= r * r:
+				_definir_pixel(imagem, x, y, cor)
+
+
+static func _desenhar_icone_arroz_talon(imagem: Image) -> void:
+	var azul_escuro: Color = Color(0.05, 0.18, 0.48)
+	var azul: Color = Color(0.08, 0.31, 0.72)
+	var azul_claro: Color = Color(0.42, 0.66, 0.94)
+	var branco: Color = Color(0.95, 0.96, 0.99)
+	var vermelho: Color = Color(0.80, 0.14, 0.12)
+	var dourado: Color = Color(0.90, 0.72, 0.26)
+	# Lacre superior azul.
+	_preencher_retangulo(imagem, 10, 4, 38, 11, azul)
+	_preencher_retangulo(imagem, 12, 5, 36, 6, azul_claro)
+	_preencher_retangulo(imagem, 10, 10, 38, 12, azul_escuro)
+	# Corpo do pacote (contorno + preenchimento branco).
+	_preencher_retangulo_arredondado(imagem, 10, 10, 38, 45, azul_escuro, 4)
+	_preencher_retangulo_arredondado(imagem, 12, 12, 36, 43, branco, 3)
+	# Faixa azul do rótulo com a letra T.
+	_preencher_retangulo(imagem, 12, 21, 36, 33, azul)
+	_preencher_retangulo(imagem, 12, 21, 36, 22, azul_claro)
+	_desenhar_padrao(imagem, ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."], 21, 22, 1, branco)
+	# Faixa vermelha e base azul.
+	_preencher_retangulo(imagem, 12, 33, 36, 36, vermelho)
+	_preencher_retangulo(imagem, 12, 38, 36, 43, azul)
+	# Grãos de arroz estilizados no topo.
+	_preencher_retangulo(imagem, 16, 15, 21, 17, dourado)
+	_preencher_retangulo(imagem, 27, 15, 32, 17, dourado)
+	_preencher_retangulo(imagem, 18, 17, 20, 18, dourado)
+	_preencher_retangulo(imagem, 29, 17, 31, 18, dourado)
+
+
+static func _desenhar_icone_feijao_kikaldo(imagem: Image) -> void:
+	var marrom_escuro: Color = Color(0.20, 0.08, 0.03)
+	var marrom: Color = Color(0.42, 0.20, 0.09)
+	var amarelo: Color = Color(0.96, 0.78, 0.20)
+	var amarelo_claro: Color = Color(1.0, 0.90, 0.50)
+	# Lacre amarelo.
+	_preencher_retangulo(imagem, 10, 4, 38, 11, amarelo)
+	_preencher_retangulo(imagem, 12, 5, 36, 6, amarelo_claro)
+	_preencher_retangulo(imagem, 10, 10, 38, 12, marrom_escuro)
+	# Corpo marrom.
+	_preencher_retangulo_arredondado(imagem, 10, 10, 38, 45, marrom_escuro, 4)
+	_preencher_retangulo_arredondado(imagem, 12, 12, 36, 43, marrom, 3)
+	# Grãos escuros no topo.
+	_preencher_retangulo(imagem, 15, 15, 20, 18, marrom_escuro)
+	_preencher_retangulo(imagem, 28, 15, 33, 18, marrom_escuro)
+	_preencher_retangulo(imagem, 16, 14, 19, 15, marrom_escuro)
+	_preencher_retangulo(imagem, 29, 14, 32, 15, marrom_escuro)
+	# Rótulo amarelo com a letra K.
+	_preencher_retangulo_arredondado(imagem, 13, 20, 35, 37, amarelo, 2)
+	_desenhar_padrao(imagem, ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"], 21, 25, 1, marrom_escuro)
+	# Faixa inferior e base.
+	_preencher_retangulo(imagem, 12, 39, 36, 41, amarelo)
+	_preencher_retangulo(imagem, 12, 41, 36, 43, marrom_escuro)
+
+
+static func _desenhar_icone_cafe_pilaozinho(imagem: Image) -> void:
+	var ouro_escuro: Color = Color(0.70, 0.50, 0.12)
+	var ouro: Color = Color(0.95, 0.77, 0.28)
+	var ouro_claro: Color = Color(1.0, 0.90, 0.55)
+	var vermelho_escuro: Color = Color(0.28, 0.04, 0.03)
+	var vermelho: Color = Color(0.74, 0.11, 0.09)
+	var vermelho_claro: Color = Color(0.88, 0.20, 0.14)
+	# Lacre dourado.
+	_preencher_retangulo(imagem, 10, 4, 38, 11, ouro_escuro)
+	_preencher_retangulo(imagem, 12, 5, 36, 7, ouro)
+	_preencher_retangulo(imagem, 10, 10, 38, 12, vermelho_escuro)
+	# Corpo vermelho.
+	_preencher_retangulo_arredondado(imagem, 10, 10, 38, 45, vermelho_escuro, 4)
+	_preencher_retangulo_arredondado(imagem, 12, 12, 36, 43, vermelho, 3)
+	_preencher_retangulo(imagem, 12, 12, 36, 15, vermelho_claro)
+	# Moldura dourada e painel escuro com grão de café.
+	_preencher_retangulo(imagem, 14, 17, 34, 38, ouro)
+	_preencher_retangulo(imagem, 14, 17, 34, 18, ouro_claro)
+	_preencher_retangulo(imagem, 16, 19, 32, 36, vermelho_escuro)
+	_desenhar_padrao(imagem, ["..###..", ".#####.", "###.###", "##..###", "###.###", ".#####.", "..###.."], 20, 22, 1, ouro)
+	_preencher_retangulo(imagem, 12, 39, 36, 41, ouro_escuro)
+	_preencher_retangulo(imagem, 18, 41, 30, 42, ouro_escuro)
+
+
+static func _desenhar_icone_oleo_soyasol(imagem: Image) -> void:
+	var verde_escuro: Color = Color(0.03, 0.27, 0.11)
+	var verde: Color = Color(0.08, 0.48, 0.21)
+	var amarelo: Color = Color(0.99, 0.82, 0.10)
+	var amarelo_claro: Color = Color(1.0, 0.94, 0.55)
+	var creme: Color = Color(0.98, 0.96, 0.82)
+	# Tampa verde-escura.
+	_preencher_retangulo(imagem, 20, 2, 28, 8, verde_escuro)
+	_preencher_retangulo(imagem, 21, 3, 23, 7, verde)
+	# Gargalo.
+	_preencher_retangulo(imagem, 19, 7, 29, 15, verde_escuro)
+	_preencher_retangulo(imagem, 21, 8, 27, 15, amarelo)
+	# Corpo da garrafa.
+	_preencher_retangulo_arredondado(imagem, 12, 13, 36, 46, verde_escuro, 5)
+	_preencher_retangulo_arredondado(imagem, 14, 15, 34, 44, amarelo, 4)
+	_preencher_retangulo(imagem, 17, 17, 19, 40, amarelo_claro)
+	# Rótulo verde com letra S.
+	_preencher_retangulo(imagem, 14, 23, 34, 36, verde)
+	_preencher_retangulo(imagem, 16, 25, 32, 34, creme)
+	_desenhar_padrao(imagem, [".####", "#....", "#....", ".###.", "....#", "....#", "####."], 21, 26, 1, verde_escuro)
+	_preencher_retangulo(imagem, 14, 38, 34, 40, verde)
+
+
+static func _desenhar_icone_leite_italacao(imagem: Image) -> void:
+	var azul_escuro: Color = Color(0.04, 0.22, 0.55)
+	var azul: Color = Color(0.07, 0.34, 0.76)
+	var azul_claro: Color = Color(0.42, 0.70, 0.94)
+	var branco: Color = Color(0.95, 0.97, 1.0)
+	# Topo em formato de telhado (triângulo azul).
+	for y in range(4, 16):
+		var meia_largura: int = int(round(float(y - 4) * 12.0 / 11.0))
+		_preencher_retangulo(imagem, 24 - meia_largura, y, 24 + meia_largura + 1, y + 1, azul)
+	_preencher_retangulo(imagem, 22, 2, 26, 5, azul_escuro)
+	_preencher_retangulo(imagem, 23, 5, 25, 15, azul_claro)
+	_preencher_retangulo(imagem, 12, 14, 36, 16, azul_escuro)
+	# Corpo da caixinha branca.
+	_preencher_retangulo(imagem, 11, 15, 37, 46, azul_escuro)
+	_preencher_retangulo(imagem, 13, 16, 35, 44, branco)
+	_preencher_retangulo(imagem, 13, 16, 16, 44, azul_claro)
+	# Onda azul na base.
+	for x in range(13, 35):
+		var onda: int = int(round(2.0 * sin(float(x) * 0.55)))
+		var y_onda: int = 33 + onda
+		_preencher_retangulo(imagem, x, y_onda, x + 1, y_onda + 2, azul_claro)
+		_preencher_retangulo(imagem, x, y_onda + 2, x + 1, 44, azul)
+	# Letra I azul e linhas do rótulo.
+	_desenhar_padrao(imagem, ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"], 23, 18, 1, azul)
+	_preencher_retangulo(imagem, 19, 26, 31, 27, azul)
+	_preencher_retangulo(imagem, 21, 28, 29, 29, azul_claro)
+
+
+static func _desenhar_icone_refrigerante_kuatao(imagem: Image) -> void:
+	var verde_escuro: Color = Color(0.03, 0.25, 0.10)
+	var verde: Color = Color(0.08, 0.52, 0.22)
+	var verde_claro: Color = Color(0.36, 0.76, 0.44)
+	var laranja: Color = Color(0.98, 0.55, 0.10)
+	var laranja_escuro: Color = Color(0.74, 0.32, 0.04)
+	var laranja_claro: Color = Color(1.0, 0.74, 0.36)
+	var creme: Color = Color(0.99, 0.97, 0.88)
+	# Tampa laranja.
+	_preencher_retangulo(imagem, 20, 2, 28, 8, laranja)
+	_preencher_retangulo(imagem, 21, 3, 23, 7, laranja_claro)
+	_preencher_retangulo(imagem, 20, 7, 28, 8, laranja_escuro)
+	# Gargalo verde.
+	_preencher_retangulo(imagem, 19, 7, 29, 15, verde_escuro)
+	_preencher_retangulo(imagem, 21, 8, 27, 15, verde)
+	# Corpo da garrafa.
+	_preencher_retangulo_arredondado(imagem, 12, 13, 36, 46, verde_escuro, 5)
+	_preencher_retangulo_arredondado(imagem, 14, 15, 34, 44, verde, 4)
+	_preencher_retangulo(imagem, 17, 17, 19, 40, verde_claro)
+	# Rótulo laranja/creme com letra K verde.
+	_preencher_retangulo(imagem, 14, 23, 34, 36, laranja)
+	_preencher_retangulo(imagem, 14, 23, 34, 24, laranja_escuro)
+	_preencher_retangulo(imagem, 16, 25, 32, 34, creme)
+	_desenhar_padrao(imagem, ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"], 21, 26, 1, verde_escuro)
+	_preencher_retangulo(imagem, 14, 38, 34, 40, laranja)

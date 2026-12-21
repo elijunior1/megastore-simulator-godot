@@ -1,15 +1,18 @@
 extends StaticBody3D
-## Computador de gestão: mesa com monitor que abre uma interface para
-## encomendar caixas de produtos e ajustar os preços de venda.
+## Computador de gestão: mesa com monitor que abre uma interface em estilo de
+## sistema operacional ("Megastore OS") com loja de atacado em grade de cartões,
+## carrinho unificado, gestão de preços, móveis/equipe e barra de tarefas.
 
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
 const PrateleiraScript = preload("res://scripts/prateleira.gd")
+const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
-## Tabela oficial de atacado: custo do fardo, unidades por fardo e preço de
-## mercado (referência para o impacto nas vendas).
+## Tabela oficial de atacado: custo do fardo, unidades por fardo, marca paródia
+## e preço de mercado (referência para o impacto nas vendas).
 const CATALOGO: Array[Dictionary] = [
 	{
 		"nome": "Arroz 1kg",
+		"marca": "Arroz Talon",
 		"custo": 100.0,
 		"preco": 12.0,
 		"mercado": 12.0,
@@ -18,6 +21,7 @@ const CATALOGO: Array[Dictionary] = [
 	},
 	{
 		"nome": "Feijão 1kg",
+		"marca": "Feijão Kikaldo",
 		"custo": 48.0,
 		"preco": 16.0,
 		"mercado": 16.0,
@@ -26,6 +30,7 @@ const CATALOGO: Array[Dictionary] = [
 	},
 	{
 		"nome": "Café 500g",
+		"marca": "Café Pilãozinho",
 		"custo": 520.0,
 		"preco": 75.0,
 		"mercado": 75.0,
@@ -34,6 +39,7 @@ const CATALOGO: Array[Dictionary] = [
 	},
 	{
 		"nome": "Óleo 900ml",
+		"marca": "Óleo Soyasol",
 		"custo": 182.0,
 		"preco": 28.0,
 		"mercado": 28.0,
@@ -42,6 +48,7 @@ const CATALOGO: Array[Dictionary] = [
 	},
 	{
 		"nome": "Leite 1L",
+		"marca": "Leite Italacão",
 		"custo": 85.0,
 		"preco": 22.0,
 		"mercado": 22.0,
@@ -50,6 +57,7 @@ const CATALOGO: Array[Dictionary] = [
 	},
 	{
 		"nome": "Refrigerante 2L",
+		"marca": "Refrigerante Kuatão",
 		"custo": 42.0,
 		"preco": 22.0,
 		"mercado": 22.0,
@@ -100,6 +108,27 @@ const TAMANHO_BASE_MONITOR = Vector3(0.34, 0.04, 0.22)
 const TAMANHO_SUPORTE_MONITOR = Vector3(0.08, 0.22, 0.08)
 const TAMANHO_TECLADO = Vector3(0.55, 0.04, 0.2)
 
+# Palette da interface (sem sombras pesadas, apenas cores chapadas e bordas finas).
+const COR_FUNDO_DESKTOP: Color = Color(0.02, 0.04, 0.08, 0.84)
+const COR_MOLDURA_MONITOR: Color = Color(0.03, 0.04, 0.06, 0.98)
+const COR_JANELA: Color = Color(0.08, 0.11, 0.17, 0.99)
+const COR_CABECALHO: Color = Color(0.10, 0.36, 0.78)
+const COR_CARTAO: Color = Color(0.11, 0.19, 0.33)
+const COR_CARTAO_BORDA: Color = Color(0.26, 0.45, 0.74)
+const COR_BARRA: Color = Color(0.06, 0.09, 0.15)
+const COR_TEXTO: Color = Color(0.93, 0.96, 1.0)
+const COR_TEXTO_SUAVE: Color = Color(0.67, 0.76, 0.89)
+const COR_DESTAQUE: Color = Color(1.0, 0.86, 0.38)
+const COR_VERDE_BOTAO: Color = Color(0.15, 0.62, 0.33)
+const COR_VERDE_TEXTO: Color = Color(0.55, 0.95, 0.63)
+const COR_LARANJA_BOTAO: Color = Color(0.90, 0.48, 0.08)
+const COR_AZUL_BOTAO: Color = Color(0.15, 0.39, 0.74)
+const COR_ABA_ATIVA: Color = Color(0.17, 0.29, 0.48)
+const COR_CONTROLE: Color = Color(0.16, 0.24, 0.38)
+const TEXTO_ABA_COMPRAS: String = "🛒 Compras"
+const TEXTO_ABA_PRECOS: String = "🏷️ Gestão de Preços"
+const TEXTO_ABA_MOVEIS: String = "🏗️ Móveis & Equipe"
+
 ## Onde as caixas compradas aparecem (definido pelo mundo).
 @export var ponto_entrega: Vector3 = Vector3(8.3, 0.4, 6.0)
 ## Posições dos novos corredores onde as prateleiras compradas são instaladas.
@@ -110,18 +139,24 @@ const TAMANHO_TECLADO = Vector3(0.55, 0.04, 0.2)
 @export var posicoes_geladeiras: Array = []
 
 var _aberto: bool = false
-var _jogador = null
-var _game_manager = null
+var _jogador: Node = null
+var _game_manager: Node = null
 var _precos: Dictionary = {}
+var _carrinho: Dictionary = {}
+var _quantidades_pedido: Dictionary = {}
+var _filtro_categoria: String = "todos"
+var _tela_atual: int = 0
 var _labels_preco: Dictionary = {}
-var _labels_custo_mercado: Dictionary = {}
+var _labels_custo_unitario: Dictionary = {}
+var _labels_mercado: Dictionary = {}
 var _labels_lucro: Dictionary = {}
 var _labels_impacto: Dictionary = {}
-var _quantidades_pedido: Dictionary = {}
 var _labels_quantidade: Dictionary = {}
 var _labels_total_pedido: Dictionary = {}
 var _botoes_menos_qtd: Dictionary = {}
 var _botoes_mais_qtd: Dictionary = {}
+var _cartoes_produto: Dictionary = {}
+var _botoes_filtro: Dictionary = {}
 var _entregas_realizadas: int = 0
 var _prateleiras_compradas: int = 0
 var _geladeiras_compradas: int = 0
@@ -130,19 +165,29 @@ var _repositor_contratado: bool = false
 ## Gerenciador do caminhão de entregas (definido pelo mundo; fallback por grupo).
 var caminhao_entrega: Node = null
 
-var _canvas: CanvasLayer
-var _ui: Control
-var _label_saldo: Label
-var _label_status: Label
-var _label_moveis: Label
-var _botao_prateleira: Button
-var _label_geladeiras: Label
-var _botao_geladeira: Button
-var _label_operador: Label
-var _botao_operador: Button
-var _label_repositor: Label
-var _botao_repositor: Button
-var _botao_encerrar_dia: Button
+var _canvas: CanvasLayer = null
+var _ui: Control = null
+var _area_conteudo: VBoxContainer = null
+var _tela_compras: VBoxContainer = null
+var _tela_precos: ScrollContainer = null
+var _tela_moveis: ScrollContainer = null
+var _botoes_aba: Array[Button] = []
+var _botoes_tarefa: Array[Button] = []
+var _label_saldo: Label = null
+var _label_relogio: Label = null
+var _label_status: Label = null
+var _label_resumo_carrinho: Label = null
+var _botao_comprar_carrinho: Button = null
+var _botao_limpar_carrinho: Button = null
+var _label_moveis: Label = null
+var _botao_prateleira: Button = null
+var _label_geladeiras: Label = null
+var _botao_geladeira: Button = null
+var _label_operador: Label = null
+var _botao_operador: Button = null
+var _label_repositor: Label = null
+var _botao_repositor: Button = null
+var _botao_encerrar_dia: Button = null
 
 
 func _ready() -> void:
@@ -151,19 +196,27 @@ func _ready() -> void:
 		var nome_produto: String = str(produto["nome"])
 		_precos[nome_produto] = float(produto["preco"])
 		_quantidades_pedido[nome_produto] = QTD_MINIMA_CAIXAS
+		_carrinho[nome_produto] = 0
 	_garantir_estrutura()
 	_garantir_colisao()
 	_montar_interface()
+	_aplicar_filtro()
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
 	_atualizar_funcionarios_ui()
 	_atualizar_botao_encerrar_dia()
+	_atualizar_carrinho_ui()
+	_atualizar_saldo()
+	_atualizar_relogio()
+	_mostrar_tela(0)
 
 
 func _process(_delta: float) -> void:
 	if not _aberto:
 		return
 	_atualizar_botao_encerrar_dia()
+	_atualizar_relogio()
+	_atualizar_saldo()
 
 
 func _garantir_estrutura() -> void:
@@ -215,6 +268,10 @@ func _garantir_colisao() -> void:
 		add_child(colisao_monitor)
 
 
+# ---------------------------------------------------------------------------
+# Construção da interface
+# ---------------------------------------------------------------------------
+
 func _montar_interface() -> void:
 	_canvas = CanvasLayer.new()
 	_canvas.name = "InterfaceComputador"
@@ -230,90 +287,95 @@ func _montar_interface() -> void:
 
 	var fundo: ColorRect = ColorRect.new()
 	fundo.name = "Fundo"
-	fundo.color = Color(0.0, 0.0, 0.0, 0.55)
+	fundo.color = COR_FUNDO_DESKTOP
 	fundo.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ui.add_child(fundo)
 	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var centro: CenterContainer = CenterContainer.new()
-	centro.name = "Centro"
-	_ui.add_child(centro)
-	centro.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
+	# Janela centralizada ocupando ~88% da tela, com moldura escura de monitor.
 	var painel: PanelContainer = PanelContainer.new()
 	painel.name = "Janela"
-	var estilo: StyleBoxFlat = StyleBoxFlat.new()
-	estilo.bg_color = Color(0.11, 0.13, 0.17, 0.97)
-	estilo.border_color = Color(0.35, 0.55, 0.75)
-	estilo.set_border_width_all(2)
-	estilo.set_corner_radius_all(10)
-	estilo.set_content_margin_all(16)
-	painel.add_theme_stylebox_override("panel", estilo)
-	centro.add_child(painel)
+	var estilo_janela: StyleBoxFlat = _criar_estilo(COR_JANELA, COR_MOLDURA_MONITOR, 12, 4, 6, 6)
+	painel.add_theme_stylebox_override("panel", estilo_janela)
+	_ui.add_child(painel)
+	_definir_ancoras(painel, 0.06, 0.06, 0.94, 0.94)
 
 	var coluna: VBoxContainer = VBoxContainer.new()
 	coluna.name = "Conteudo"
-	coluna.custom_minimum_size = Vector2(820.0, 0.0)
-	coluna.add_theme_constant_override("separation", 8)
+	coluna.add_theme_constant_override("separation", 5)
 	painel.add_child(coluna)
 
-	var titulo: Label = _criar_rotulo("Sistema Megastore - Atacado & Preços", 28, Color(1.0, 0.88, 0.35))
-	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	coluna.add_child(titulo)
+	coluna.add_child(_criar_cabecalho())
+	coluna.add_child(_criar_abas_principais())
 
-	_label_saldo = _criar_rotulo("Saldo: R$ 0.00", 19, Color(0.68, 0.95, 0.70))
-	_label_saldo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	coluna.add_child(_label_saldo)
+	_area_conteudo = VBoxContainer.new()
+	_area_conteudo.name = "AreaConteudo"
+	_area_conteudo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_area_conteudo.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_area_conteudo.add_theme_constant_override("separation", 0)
+	coluna.add_child(_area_conteudo)
 
-	coluna.add_child(HSeparator.new())
+	_tela_compras = _criar_tela_compras()
+	_area_conteudo.add_child(_tela_compras)
+	_tela_precos = _criar_tela_precos()
+	_area_conteudo.add_child(_tela_precos)
+	_tela_moveis = _criar_tela_moveis()
+	_area_conteudo.add_child(_tela_moveis)
 
-	# Lista rolável de produtos para caber na tela sem sobrecarregar o layout.
-	var rolagem: ScrollContainer = ScrollContainer.new()
-	rolagem.name = "ListaProdutos"
-	rolagem.custom_minimum_size = Vector2(820.0, 230.0)
-	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	coluna.add_child(rolagem)
-
-	var lista_produtos: VBoxContainer = VBoxContainer.new()
-	lista_produtos.name = "Produtos"
-	lista_produtos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lista_produtos.add_theme_constant_override("separation", 10)
-	rolagem.add_child(lista_produtos)
-	for produto in CATALOGO:
-		lista_produtos.add_child(_criar_linha_produto(produto))
-
-	coluna.add_child(HSeparator.new())
-	coluna.add_child(_criar_secao_expansao())
-	coluna.add_child(HSeparator.new())
-	coluna.add_child(_criar_secao_funcionarios())
-	coluna.add_child(HSeparator.new())
-
-	_label_status = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
-	_label_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label_status = _criar_rotulo("", 12, COR_TEXTO_SUAVE)
+	_label_status.name = "Status"
+	_label_status.custom_minimum_size = Vector2(0.0, 17.0)
+	_label_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label_status.clip_text = true
+	_label_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	coluna.add_child(_label_status)
 
-	var linha_botoes: HBoxContainer = HBoxContainer.new()
-	linha_botoes.name = "LinhaBotoes"
-	linha_botoes.alignment = BoxContainer.ALIGNMENT_CENTER
-	linha_botoes.add_theme_constant_override("separation", 12)
-	coluna.add_child(linha_botoes)
+	coluna.add_child(_criar_barra_tarefas())
 
-	_botao_encerrar_dia = Button.new()
-	_botao_encerrar_dia.name = "BotaoEncerrarDia"
-	_botao_encerrar_dia.text = "Encerrar o Dia (Ir para Amanhã)"
-	_botao_encerrar_dia.custom_minimum_size = Vector2(340.0, 44.0)
-	_botao_encerrar_dia.disabled = true
-	_botao_encerrar_dia.pressed.connect(_solicitar_encerramento_dia)
-	linha_botoes.add_child(_botao_encerrar_dia)
 
-	var botao_fechar: Button = Button.new()
-	botao_fechar.name = "BotaoFechar"
-	botao_fechar.text = "Fechar [ESC]"
-	botao_fechar.custom_minimum_size = Vector2(200.0, 44.0)
-	botao_fechar.pressed.connect(fechar_sistema)
-	linha_botoes.add_child(botao_fechar)
+func _definir_ancoras(controle: Control, esquerda: float, topo: float, direita: float, baixo: float) -> void:
+	controle.anchor_left = esquerda
+	controle.anchor_top = topo
+	controle.anchor_right = direita
+	controle.anchor_bottom = baixo
+	controle.offset_left = 0.0
+	controle.offset_top = 0.0
+	controle.offset_right = 0.0
+	controle.offset_bottom = 0.0
+
+
+func _criar_estilo(cor_fundo: Color, cor_borda: Color, raio: int, largura_borda: int, margem_h: int, margem_v: int) -> StyleBoxFlat:
+	var estilo: StyleBoxFlat = StyleBoxFlat.new()
+	estilo.bg_color = cor_fundo
+	estilo.border_color = cor_borda
+	estilo.set_border_width_all(largura_borda)
+	estilo.set_corner_radius_all(raio)
+	estilo.content_margin_left = float(margem_h)
+	estilo.content_margin_right = float(margem_h)
+	estilo.content_margin_top = float(margem_v)
+	estilo.content_margin_bottom = float(margem_v)
+	estilo.shadow_size = 0
+	estilo.anti_aliasing = true
+	return estilo
+
+
+func _estilizar_botao(botao: Button, cor_fundo: Color, cor_texto: Color, tamanho_fonte: int, raio: int = 6) -> void:
+	botao.add_theme_font_size_override("font_size", tamanho_fonte)
+	botao.add_theme_color_override("font_color", cor_texto)
+	botao.add_theme_color_override("font_hover_color", cor_texto)
+	botao.add_theme_color_override("font_pressed_color", cor_texto)
+	botao.add_theme_color_override("font_focus_color", cor_texto)
+	botao.add_theme_color_override("font_disabled_color", Color(0.60, 0.66, 0.75))
+	var normal: StyleBoxFlat = _criar_estilo(cor_fundo, cor_fundo.lightened(0.22), raio, 1, 8, 4)
+	var hover: StyleBoxFlat = _criar_estilo(cor_fundo.lightened(0.12), cor_fundo.lightened(0.36), raio, 1, 8, 4)
+	var pressed: StyleBoxFlat = _criar_estilo(cor_fundo.darkened(0.16), cor_fundo.lightened(0.10), raio, 1, 8, 4)
+	var disabled: StyleBoxFlat = _criar_estilo(Color(cor_fundo.r * 0.42, cor_fundo.g * 0.45, cor_fundo.b * 0.50, 0.90), Color(0.24, 0.29, 0.38), raio, 1, 8, 4)
+	botao.add_theme_stylebox_override("normal", normal)
+	botao.add_theme_stylebox_override("hover", hover)
+	botao.add_theme_stylebox_override("pressed", pressed)
+	botao.add_theme_stylebox_override("disabled", disabled)
+	botao.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
 func _criar_rotulo(texto: String, tamanho_fonte: int, cor: Color) -> Label:
@@ -324,211 +386,700 @@ func _criar_rotulo(texto: String, tamanho_fonte: int, cor: Color) -> Label:
 	return label
 
 
-func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
+func _criar_cabecalho() -> PanelContainer:
+	var cabecalho: PanelContainer = PanelContainer.new()
+	cabecalho.name = "Cabecalho"
+	cabecalho.add_theme_stylebox_override("panel", _criar_estilo(COR_CABECALHO, COR_CABECALHO.lightened(0.28), 6, 1, 10, 4))
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 8)
+	cabecalho.add_child(linha)
+
+	var titulo: Label = _criar_rotulo("Megastore Atacado", 18, Color(1.0, 1.0, 1.0))
+	titulo.name = "TituloJanela"
+	titulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titulo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(titulo)
+
+	var subtitulo: Label = _criar_rotulo("Central de Compras e Gestão", 12, Color(0.82, 0.90, 1.0, 0.9))
+	subtitulo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(subtitulo)
+
+	var botao_fechar: Button = Button.new()
+	botao_fechar.name = "BotaoFechar"
+	botao_fechar.text = "X"
+	botao_fechar.tooltip_text = "Fechar [ESC]"
+	botao_fechar.custom_minimum_size = Vector2(30.0, 26.0)
+	_estilizar_botao(botao_fechar, Color(0.78, 0.18, 0.18), Color.WHITE, 14)
+	botao_fechar.pressed.connect(fechar_sistema)
+	linha.add_child(botao_fechar)
+	return cabecalho
+
+
+func _criar_abas_principais() -> HBoxContainer:
+	var barra: HBoxContainer = HBoxContainer.new()
+	barra.name = "AbasPrincipais"
+	barra.add_theme_constant_override("separation", 6)
+	var textos: Array[String] = [TEXTO_ABA_COMPRAS, TEXTO_ABA_PRECOS, TEXTO_ABA_MOVEIS]
+	for i in range(textos.size()):
+		var botao: Button = Button.new()
+		botao.name = "Aba%d" % i
+		botao.text = textos[i]
+		botao.custom_minimum_size = Vector2(0.0, 30.0)
+		botao.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		botao.pressed.connect(_mostrar_tela.bind(i))
+		barra.add_child(botao)
+		_botoes_aba.append(botao)
+	return barra
+
+
+func _criar_barra_tarefas() -> PanelContainer:
+	var barra: PanelContainer = PanelContainer.new()
+	barra.name = "BarraTarefas"
+	barra.add_theme_stylebox_override("panel", _criar_estilo(COR_BARRA, Color(0.24, 0.37, 0.60), 8, 1, 10, 5))
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 8)
+	barra.add_child(linha)
+
+	var logo: Label = _criar_rotulo("Megastore OS", 14, COR_DESTAQUE)
+	logo.name = "LogoMegastoreOS"
+	logo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(logo)
+
+	linha.add_child(VSeparator.new())
+
+	var textos: Array[String] = [TEXTO_ABA_COMPRAS, TEXTO_ABA_PRECOS, TEXTO_ABA_MOVEIS]
+	for i in range(textos.size()):
+		var botao: Button = Button.new()
+		botao.name = "Tarefa%d" % i
+		botao.text = textos[i]
+		botao.custom_minimum_size = Vector2(0.0, 28.0)
+		botao.tooltip_text = "Alternar para " + textos[i]
+		botao.pressed.connect(_mostrar_tela.bind(i))
+		linha.add_child(botao)
+		_botoes_tarefa.append(botao)
+
+	var espacador: Control = Control.new()
+	espacador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha.add_child(espacador)
+
+	_label_saldo = _criar_rotulo("R$ 0.00", 15, COR_VERDE_TEXTO)
+	_label_saldo.name = "LabelSaldo"
+	_label_saldo.custom_minimum_size = Vector2(108.0, 0.0)
+	_label_saldo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_label_saldo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(_label_saldo)
+
+	linha.add_child(VSeparator.new())
+
+	_label_relogio = _criar_rotulo("Dia 1 | 08:00", 14, COR_TEXTO)
+	_label_relogio.name = "LabelRelogio"
+	_label_relogio.custom_minimum_size = Vector2(158.0, 0.0)
+	_label_relogio.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_label_relogio.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(_label_relogio)
+
+	return barra
+
+
+# ---------------------------------------------------------------------------
+# Tela 1 — Compras (atacado em grade de 3 colunas + carrinho)
+# ---------------------------------------------------------------------------
+
+func _criar_tela_compras() -> VBoxContainer:
+	var tela: VBoxContainer = VBoxContainer.new()
+	tela.name = "TelaCompras"
+	tela.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tela.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tela.add_theme_constant_override("separation", 6)
+
+	tela.add_child(_criar_barra_atacado())
+
+	var rolagem: ScrollContainer = ScrollContainer.new()
+	rolagem.name = "RolagemProdutos"
+	rolagem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tela.add_child(rolagem)
+
+	var grade: GridContainer = GridContainer.new()
+	grade.name = "GradeProdutos"
+	grade.columns = 3
+	grade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grade.add_theme_constant_override("h_separation", 8)
+	grade.add_theme_constant_override("v_separation", 8)
+	rolagem.add_child(grade)
+
+	for produto in CATALOGO:
+		var nome: String = str(produto["nome"])
+		var cartao: PanelContainer = _criar_cartao_produto(produto)
+		grade.add_child(cartao)
+		_cartoes_produto[nome] = cartao
+
+	return tela
+
+
+func _criar_barra_atacado() -> PanelContainer:
+	var barra: PanelContainer = PanelContainer.new()
+	barra.name = "BarraAtacado"
+	barra.add_theme_stylebox_override("panel", _criar_estilo(Color(0.10, 0.15, 0.25), COR_CARTAO_BORDA.darkened(0.15), 8, 1, 10, 5))
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 6)
+	barra.add_child(linha)
+
+	var rotulo_categoria: Label = _criar_rotulo("Categoria:", 12, COR_TEXTO_SUAVE)
+	rotulo_categoria.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(rotulo_categoria)
+
+	var filtros: Array = [
+		["todos", "Todos"],
+		["secos", "Mercearia (Secos)"],
+		["frios", "Frios & Bebidas"],
+	]
+	for filtro in filtros:
+		var chave: String = str(filtro[0])
+		var botao_filtro: Button = Button.new()
+		botao_filtro.name = "Filtro_" + chave
+		botao_filtro.text = str(filtro[1])
+		botao_filtro.custom_minimum_size = Vector2(0.0, 30.0)
+		botao_filtro.pressed.connect(_definir_filtro.bind(chave))
+		linha.add_child(botao_filtro)
+		_botoes_filtro[chave] = botao_filtro
+
+	var espacador: Control = Control.new()
+	espacador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha.add_child(espacador)
+
+	_label_resumo_carrinho = _criar_rotulo("Total: R$ 0.00 | 0 caixas", 14, COR_TEXTO)
+	_label_resumo_carrinho.name = "ResumoCarrinho"
+	_label_resumo_carrinho.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(_label_resumo_carrinho)
+
+	_botao_comprar_carrinho = Button.new()
+	_botao_comprar_carrinho.name = "BotaoComprarCarrinho"
+	_botao_comprar_carrinho.text = "COMPRAR"
+	_botao_comprar_carrinho.custom_minimum_size = Vector2(104.0, 30.0)
+	_estilizar_botao(_botao_comprar_carrinho, COR_VERDE_BOTAO, Color.WHITE, 13)
+	_botao_comprar_carrinho.pressed.connect(_comprar_carrinho)
+	linha.add_child(_botao_comprar_carrinho)
+
+	_botao_limpar_carrinho = Button.new()
+	_botao_limpar_carrinho.name = "BotaoLimparCarrinho"
+	_botao_limpar_carrinho.text = "LIMPAR"
+	_botao_limpar_carrinho.custom_minimum_size = Vector2(90.0, 30.0)
+	_estilizar_botao(_botao_limpar_carrinho, COR_LARANJA_BOTAO, Color.WHITE, 13)
+	_botao_limpar_carrinho.pressed.connect(_limpar_carrinho)
+	linha.add_child(_botao_limpar_carrinho)
+
+	return barra
+
+
+func _criar_cartao_produto(produto: Dictionary) -> PanelContainer:
 	var nome: String = str(produto["nome"])
-	var custo: float = float(produto["custo"])
-	var preco_sugerido: float = float(produto["preco"])
-	var preco_mercado: float = float(produto.get("mercado", preco_sugerido))
-	var unidades_embalagem: int = int(produto.get("unidades", UNIDADES_POR_CAIXA))
-	var custo_unitario: float = custo / float(maxi(unidades_embalagem, 1))
+	var marca: String = str(produto.get("marca", nome))
+	var custo_caixa: float = float(produto["custo"])
+	var unidades: int = int(produto.get("unidades", UNIDADES_POR_CAIXA))
+	var custo_unitario: float = custo_caixa / float(maxi(unidades, 1))
 
-	var bloco: VBoxContainer = VBoxContainer.new()
-	bloco.name = "Linha_" + nome
-	bloco.add_theme_constant_override("separation", 6)
+	var cartao: PanelContainer = PanelContainer.new()
+	cartao.name = "Cartao_" + nome
+	cartao.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cartao.add_theme_stylebox_override("panel", _criar_estilo(COR_CARTAO, COR_CARTAO_BORDA, 10, 1, 10, 8))
+	var coluna: VBoxContainer = VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 5)
+	cartao.add_child(coluna)
 
-	# Linha superior: nome/preço da caixa e ajuste do preço de venda.
-	var linha_topo: HBoxContainer = HBoxContainer.new()
-	linha_topo.name = "Produto_" + nome
-	linha_topo.add_theme_constant_override("separation", 10)
-	bloco.add_child(linha_topo)
+	# Topo do cartão: ícone 48x48 + nome/marca + badge de unidades por fardo.
+	var topo: HBoxContainer = HBoxContainer.new()
+	topo.add_theme_constant_override("separation", 8)
+	coluna.add_child(topo)
+
+	var icone: TextureRect = TextureRect.new()
+	icone.name = "Icone_" + nome
+	icone.texture = TexturasProcedurais.obter_icone_produto(nome)
+	icone.custom_minimum_size = Vector2(48.0, 48.0)
+	icone.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icone.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icone.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	topo.add_child(icone)
 
 	var textos: VBoxContainer = VBoxContainer.new()
 	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	linha_topo.add_child(textos)
+	textos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	textos.add_theme_constant_override("separation", 0)
+	topo.add_child(textos)
 
-	var categoria: String = str(produto.get("categoria", "secos"))
-	var titulo_produto: String = "%s (%d un.) - Fardo: R$ %.2f" % [nome, unidades_embalagem, custo]
-	textos.add_child(_criar_rotulo(titulo_produto, 21, Color(1.0, 1.0, 1.0)))
+	var label_nome: Label = _criar_rotulo(nome, 16, COR_TEXTO)
+	label_nome.clip_text = true
+	label_nome.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	textos.add_child(label_nome)
 
-	var label_custo_mercado: Label = _criar_rotulo(
-		"Categoria: %s | Custo un.: R$ %.2f | Mercado: R$ %.2f" % [categoria, custo_unitario, preco_mercado],
-		14,
-		Color(0.75, 0.80, 0.88)
-	)
-	textos.add_child(label_custo_mercado)
-	_labels_custo_mercado[nome] = label_custo_mercado
+	var label_marca: Label = _criar_rotulo(marca, 12, COR_DESTAQUE)
+	label_marca.clip_text = true
+	label_marca.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	textos.add_child(label_marca)
 
-	var linha_metricas: HBoxContainer = HBoxContainer.new()
-	linha_metricas.name = "Metricas_" + nome
-	linha_metricas.add_theme_constant_override("separation", 18)
-	textos.add_child(linha_metricas)
+	var badge: PanelContainer = PanelContainer.new()
+	badge.name = "BadgeFardo_" + nome
+	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	badge.add_theme_stylebox_override("panel", _criar_estilo(Color(0.05, 0.10, 0.19), Color(0.32, 0.52, 0.82), 9, 1, 7, 2))
+	var label_badge: Label = _criar_rotulo("📦 %d" % unidades, 12, COR_DESTAQUE)
+	badge.add_child(label_badge)
+	topo.add_child(badge)
 
-	var label_lucro: Label = _criar_rotulo("Lucro un.: R$ 0.00", 15, COR_LUCRO_POSITIVO)
-	linha_metricas.add_child(label_lucro)
-	_labels_lucro[nome] = label_lucro
+	# Informações do produto.
+	var info: HBoxContainer = HBoxContainer.new()
+	info.add_theme_constant_override("separation", 6)
+	coluna.add_child(info)
 
-	var label_impacto: Label = _criar_rotulo("Impacto nas vendas: 0%", 15, COR_IMPACTO_NEUTRO)
-	linha_metricas.add_child(label_impacto)
-	_labels_impacto[nome] = label_impacto
+	var label_movel: Label = _criar_rotulo("Móvel: %s" % _movel_do_produto(nome), 12, COR_TEXTO_SUAVE)
+	label_movel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_child(label_movel)
+
+	var label_custo: Label = _criar_rotulo("Custo un.: R$ %.2f" % custo_unitario, 12, COR_TEXTO_SUAVE)
+	label_custo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	info.add_child(label_custo)
+
+	# Seletor de caixas (1 a 10) + total do item.
+	var linha_qtd: HBoxContainer = HBoxContainer.new()
+	linha_qtd.add_theme_constant_override("separation", 6)
+	coluna.add_child(linha_qtd)
+
+	var rotulo_qtd: Label = _criar_rotulo("Caixas:", 12, COR_TEXTO_SUAVE)
+	rotulo_qtd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha_qtd.add_child(rotulo_qtd)
 
 	var botao_menos: Button = Button.new()
+	botao_menos.name = "BotaoMenosQtd_" + nome
 	botao_menos.text = "-"
-	botao_menos.custom_minimum_size = Vector2(42.0, 42.0)
-	botao_menos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	botao_menos.pressed.connect(_alterar_preco.bind(nome, -PASSO_PRECO))
-	linha_topo.add_child(botao_menos)
+	botao_menos.custom_minimum_size = Vector2(28.0, 28.0)
+	_estilizar_botao(botao_menos, COR_CONTROLE, COR_TEXTO, 16)
+	botao_menos.pressed.connect(_alterar_quantidade_pedido.bind(nome, -1))
+	linha_qtd.add_child(botao_menos)
+	_botoes_menos_qtd[nome] = botao_menos
 
-	var label_preco: Label = _criar_rotulo("R$ 0.00", 18, Color(1.0, 0.88, 0.35))
-	label_preco.custom_minimum_size = Vector2(96.0, 0.0)
+	var label_qtd: Label = _criar_rotulo("1", 16, COR_DESTAQUE)
+	label_qtd.name = "LabelQtd_" + nome
+	label_qtd.custom_minimum_size = Vector2(26.0, 0.0)
+	label_qtd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_qtd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha_qtd.add_child(label_qtd)
+	_labels_quantidade[nome] = label_qtd
+
+	var botao_mais: Button = Button.new()
+	botao_mais.name = "BotaoMaisQtd_" + nome
+	botao_mais.text = "+"
+	botao_mais.custom_minimum_size = Vector2(28.0, 28.0)
+	_estilizar_botao(botao_mais, COR_CONTROLE, COR_TEXTO, 16)
+	botao_mais.pressed.connect(_alterar_quantidade_pedido.bind(nome, 1))
+	linha_qtd.add_child(botao_mais)
+	_botoes_mais_qtd[nome] = botao_mais
+
+	var label_total: Label = _criar_rotulo("Total: R$ 0.00", 14, COR_VERDE_TEXTO)
+	label_total.name = "LabelTotal_" + nome
+	label_total.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha_qtd.add_child(label_total)
+	_labels_total_pedido[nome] = label_total
+
+	var botao_adicionar: Button = Button.new()
+	botao_adicionar.name = "BotaoAdicionar_" + nome
+	botao_adicionar.text = "Adicionar ao Carrinho"
+	botao_adicionar.custom_minimum_size = Vector2(0.0, 32.0)
+	_estilizar_botao(botao_adicionar, COR_VERDE_BOTAO, Color.WHITE, 13)
+	botao_adicionar.pressed.connect(_adicionar_ao_carrinho.bind(nome))
+	coluna.add_child(botao_adicionar)
+
+	_atualizar_linha_pedido(nome)
+	return cartao
+
+
+func _movel_do_produto(nome: String) -> String:
+	if _categoria_do_produto(nome) == "frios":
+		return "Geladeira"
+	return "Estante"
+
+
+func _definir_filtro(categoria: String) -> void:
+	_filtro_categoria = categoria
+	_aplicar_filtro()
+
+
+func _aplicar_filtro() -> void:
+	for produto in CATALOGO:
+		var nome: String = str(produto["nome"])
+		var categoria_produto: String = str(produto.get("categoria", "secos"))
+		var visivel: bool = _filtro_categoria == "todos" or _filtro_categoria == categoria_produto
+		if _cartoes_produto.has(nome):
+			var cartao: Control = _cartoes_produto[nome] as Control
+			if cartao != null:
+				cartao.visible = visivel
+	for chave in _botoes_filtro.keys():
+		var botao: Button = _botoes_filtro[chave] as Button
+		if botao == null:
+			continue
+		if str(chave) == _filtro_categoria:
+			_estilizar_botao(botao, COR_AZUL_BOTAO, Color.WHITE, 12)
+		else:
+			_estilizar_botao(botao, Color(0.14, 0.20, 0.31), COR_TEXTO_SUAVE, 12)
+
+
+# ---------------------------------------------------------------------------
+# Tela 2 — Gestão de preços e impacto nas vendas
+# ---------------------------------------------------------------------------
+
+func _criar_tela_precos() -> ScrollContainer:
+	var rolagem: ScrollContainer = ScrollContainer.new()
+	rolagem.name = "TelaPrecos"
+	rolagem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+	var coluna: VBoxContainer = VBoxContainer.new()
+	coluna.name = "ListaPrecos"
+	coluna.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coluna.add_theme_constant_override("separation", 5)
+	rolagem.add_child(coluna)
+
+	coluna.add_child(_criar_cabecalho_lista_precos())
+	for produto in CATALOGO:
+		coluna.add_child(_criar_linha_preco(produto))
+
+	var dica: Label = _criar_rotulo(
+		"Ajuste o preço de venda em passos de R$ 0.25. Descontos aumentam as vendas; acima do mercado, os clientes compram menos.",
+		12,
+		COR_TEXTO_SUAVE
+	)
+	dica.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	coluna.add_child(dica)
+
+	return rolagem
+
+
+func _criar_cabecalho_lista_precos() -> PanelContainer:
+	var cabecalho: PanelContainer = PanelContainer.new()
+	cabecalho.name = "CabecalhoPrecos"
+	cabecalho.add_theme_stylebox_override("panel", _criar_estilo(Color(0.10, 0.15, 0.25, 0.75), COR_CARTAO_BORDA.darkened(0.35), 6, 0, 10, 4))
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 8)
+	cabecalho.add_child(linha)
+
+	var espaco_icone: Control = Control.new()
+	espaco_icone.custom_minimum_size = Vector2(40.0, 0.0)
+	linha.add_child(espaco_icone)
+
+	var col_produto: Label = _criar_rotulo("Produto", 12, COR_TEXTO_SUAVE)
+	col_produto.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	linha.add_child(col_produto)
+
+	linha.add_child(_criar_celula_cabecalho("Custo Unit.", 92.0))
+	linha.add_child(_criar_celula_cabecalho("Mercado", 92.0))
+	linha.add_child(_criar_celula_cabecalho("Preço de Venda", 156.0))
+	linha.add_child(_criar_celula_cabecalho("Lucro Unit.", 112.0))
+	linha.add_child(_criar_celula_cabecalho("Impacto nas Vendas", 128.0))
+	return cabecalho
+
+
+func _criar_celula_cabecalho(texto: String, largura: float) -> Label:
+	var label: Label = _criar_rotulo(texto, 12, COR_TEXTO_SUAVE)
+	label.custom_minimum_size = Vector2(largura, 0.0)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return label
+
+
+func _criar_linha_preco(produto: Dictionary) -> PanelContainer:
+	var nome: String = str(produto["nome"])
+	var marca: String = str(produto.get("marca", nome))
+
+	var linha_painel: PanelContainer = PanelContainer.new()
+	linha_painel.name = "Preco_" + nome
+	linha_painel.add_theme_stylebox_override("panel", _criar_estilo(COR_CARTAO, COR_CARTAO_BORDA.darkened(0.10), 8, 1, 10, 5))
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 8)
+	linha_painel.add_child(linha)
+
+	var icone: TextureRect = TextureRect.new()
+	icone.texture = TexturasProcedurais.obter_icone_produto(nome)
+	icone.custom_minimum_size = Vector2(40.0, 40.0)
+	icone.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icone.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	linha.add_child(icone)
+
+	var textos: VBoxContainer = VBoxContainer.new()
+	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	textos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	textos.add_theme_constant_override("separation", 0)
+	linha.add_child(textos)
+
+	var label_nome: Label = _criar_rotulo(nome, 14, COR_TEXTO)
+	label_nome.clip_text = true
+	label_nome.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	textos.add_child(label_nome)
+
+	var label_marca: Label = _criar_rotulo(marca, 11, COR_DESTAQUE)
+	textos.add_child(label_marca)
+
+	var label_custo: Label = _criar_rotulo("R$ 0.00", 13, COR_TEXTO)
+	label_custo.custom_minimum_size = Vector2(92.0, 0.0)
+	label_custo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_custo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(label_custo)
+	_labels_custo_unitario[nome] = label_custo
+
+	var label_mercado: Label = _criar_rotulo("R$ 0.00", 13, COR_TEXTO_SUAVE)
+	label_mercado.custom_minimum_size = Vector2(92.0, 0.0)
+	label_mercado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_mercado.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(label_mercado)
+	_labels_mercado[nome] = label_mercado
+
+	var controle_preco: HBoxContainer = HBoxContainer.new()
+	controle_preco.custom_minimum_size = Vector2(156.0, 0.0)
+	controle_preco.alignment = BoxContainer.ALIGNMENT_CENTER
+	controle_preco.add_theme_constant_override("separation", 6)
+	controle_preco.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha.add_child(controle_preco)
+
+	var botao_menos: Button = Button.new()
+	botao_menos.name = "BotaoMenosPreco_" + nome
+	botao_menos.text = "-"
+	botao_menos.custom_minimum_size = Vector2(30.0, 30.0)
+	_estilizar_botao(botao_menos, COR_CONTROLE, COR_TEXTO, 16)
+	botao_menos.pressed.connect(_alterar_preco.bind(nome, -PASSO_PRECO))
+	controle_preco.add_child(botao_menos)
+
+	var label_preco: Label = _criar_rotulo("R$ 0.00", 15, COR_DESTAQUE)
+	label_preco.name = "LabelPreco_" + nome
+	label_preco.custom_minimum_size = Vector2(84.0, 0.0)
 	label_preco.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label_preco.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	linha_topo.add_child(label_preco)
+	controle_preco.add_child(label_preco)
 	_labels_preco[nome] = label_preco
 
 	var botao_mais: Button = Button.new()
+	botao_mais.name = "BotaoMaisPreco_" + nome
 	botao_mais.text = "+"
-	botao_mais.custom_minimum_size = Vector2(42.0, 42.0)
-	botao_mais.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	botao_mais.custom_minimum_size = Vector2(30.0, 30.0)
+	_estilizar_botao(botao_mais, COR_CONTROLE, COR_TEXTO, 16)
 	botao_mais.pressed.connect(_alterar_preco.bind(nome, PASSO_PRECO))
-	linha_topo.add_child(botao_mais)
+	controle_preco.add_child(botao_mais)
 
-	# Linha inferior: seletor de quantidade de caixas e total do pedido.
-	var linha_pedido: HBoxContainer = HBoxContainer.new()
-	linha_pedido.name = "Pedido_" + nome
-	linha_pedido.add_theme_constant_override("separation", 8)
-	bloco.add_child(linha_pedido)
+	var label_lucro: Label = _criar_rotulo("R$ 0.00", 13, COR_LUCRO_POSITIVO)
+	label_lucro.custom_minimum_size = Vector2(112.0, 0.0)
+	label_lucro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_lucro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(label_lucro)
+	_labels_lucro[nome] = label_lucro
 
-	var rotulo_quantidade: String = "Fardos:"
-	linha_pedido.add_child(_criar_rotulo(rotulo_quantidade, 16, Color(0.85, 0.90, 1.0)))
+	var label_impacto: Label = _criar_rotulo("0%", 14, COR_IMPACTO_NEUTRO)
+	label_impacto.custom_minimum_size = Vector2(128.0, 0.0)
+	label_impacto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label_impacto.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	linha.add_child(label_impacto)
+	_labels_impacto[nome] = label_impacto
 
-	var botao_qtd_menos: Button = Button.new()
-	botao_qtd_menos.name = "BotaoMenosQtd_" + nome
-	botao_qtd_menos.text = "-"
-	botao_qtd_menos.custom_minimum_size = Vector2(38.0, 38.0)
-	botao_qtd_menos.pressed.connect(_alterar_quantidade_pedido.bind(nome, -1))
-	linha_pedido.add_child(botao_qtd_menos)
-	_botoes_menos_qtd[nome] = botao_qtd_menos
-
-	var label_qtd: Label = _criar_rotulo("1", 19, Color(1.0, 0.88, 0.35))
-	label_qtd.name = "LabelQtd_" + nome
-	label_qtd.custom_minimum_size = Vector2(34.0, 0.0)
-	label_qtd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label_qtd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	linha_pedido.add_child(label_qtd)
-	_labels_quantidade[nome] = label_qtd
-
-	var botao_qtd_mais: Button = Button.new()
-	botao_qtd_mais.name = "BotaoMaisQtd_" + nome
-	botao_qtd_mais.text = "+"
-	botao_qtd_mais.custom_minimum_size = Vector2(38.0, 38.0)
-	botao_qtd_mais.pressed.connect(_alterar_quantidade_pedido.bind(nome, 1))
-	linha_pedido.add_child(botao_qtd_mais)
-	_botoes_mais_qtd[nome] = botao_qtd_mais
-
-	var label_total_pedido: Label = _criar_rotulo("", 17, Color(0.68, 0.95, 0.70))
-	label_total_pedido.name = "LabelTotal_" + nome
-	label_total_pedido.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label_total_pedido.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label_total_pedido.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	linha_pedido.add_child(label_total_pedido)
-	_labels_total_pedido[nome] = label_total_pedido
-
-	var botao_comprar: Button = Button.new()
-	botao_comprar.name = "BotaoComprar_" + nome
-	botao_comprar.text = "Comprar Pedido"
-	botao_comprar.custom_minimum_size = Vector2(180.0, 40.0)
-	botao_comprar.pressed.connect(_comprar_pedido.bind(nome, custo))
-	linha_pedido.add_child(botao_comprar)
-
-	_atualizar_linha_pedido(nome)
-	return bloco
+	return linha_painel
 
 
-func _criar_secao_expansao() -> VBoxContainer:
-	var secao: VBoxContainer = VBoxContainer.new()
-	secao.name = "SecaoMoveis"
-	secao.add_theme_constant_override("separation", 6)
+# ---------------------------------------------------------------------------
+# Tela 3 — Móveis & Equipe
+# ---------------------------------------------------------------------------
 
-	secao.add_child(_criar_rotulo("Móveis / Expansão", 22, Color(1.0, 0.88, 0.35)))
+func _criar_tela_moveis() -> ScrollContainer:
+	var rolagem: ScrollContainer = ScrollContainer.new()
+	rolagem.name = "TelaMoveis"
+	rolagem.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 
-	var linha: HBoxContainer = HBoxContainer.new()
-	linha.add_theme_constant_override("separation", 10)
-	secao.add_child(linha)
+	var coluna: VBoxContainer = VBoxContainer.new()
+	coluna.name = "ConteudoMoveis"
+	coluna.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coluna.add_theme_constant_override("separation", 6)
+	rolagem.add_child(coluna)
 
-	_label_moveis = _criar_rotulo("Nova Prateleira — R$ %.2f\nPrateleiras na loja: 0/%d" % [CUSTO_PRATELEIRA, MAX_PRATELEIRAS], 16, Color(0.88, 0.92, 1.0))
-	_label_moveis.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label_moveis.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	linha.add_child(_label_moveis)
+	coluna.add_child(_criar_rotulo("Móveis & Expansão", 15, COR_DESTAQUE))
 
+	var linha_moveis: HBoxContainer = HBoxContainer.new()
+	linha_moveis.name = "LinhaMoveis"
+	linha_moveis.add_theme_constant_override("separation", 8)
+	linha_moveis.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coluna.add_child(linha_moveis)
+
+	# Cartão: Nova Estante.
+	var base_estante: Dictionary = _criar_cartao_aquisicao(
+		"Nova Estante",
+		"R$ 80.00",
+		"Instala uma estante extra no corredor de expansão para expor mais produtos."
+	)
+	var painel_estante: PanelContainer = base_estante["painel"] as PanelContainer
+	var coluna_estante: VBoxContainer = base_estante["coluna"] as VBoxContainer
+	_label_moveis = _criar_rotulo("Prateleiras na loja: 0/%d" % MAX_PRATELEIRAS, 12, COR_TEXTO)
+	coluna_estante.add_child(_label_moveis)
 	_botao_prateleira = Button.new()
-	_botao_prateleira.text = "Comprar Nova Prateleira"
-	_botao_prateleira.custom_minimum_size = Vector2(220.0, 42.0)
-	_botao_prateleira.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_prateleira.name = "BotaoComprarEstante"
+	_botao_prateleira.text = "Comprar Nova Estante"
+	_botao_prateleira.custom_minimum_size = Vector2(0.0, 34.0)
+	_estilizar_botao(_botao_prateleira, COR_VERDE_BOTAO, Color.WHITE, 13)
 	_botao_prateleira.pressed.connect(_comprar_prateleira)
-	linha.add_child(_botao_prateleira)
+	coluna_estante.add_child(_botao_prateleira)
+	linha_moveis.add_child(painel_estante)
 
-	var linha_geladeira: HBoxContainer = HBoxContainer.new()
-	linha_geladeira.add_theme_constant_override("separation", 10)
-	secao.add_child(linha_geladeira)
-
-	_label_geladeiras = _criar_rotulo("Geladeira de Bebidas — R$ %.2f\nGeladeiras na loja: 0/%d" % [CUSTO_GELADEIRA, MAX_GELADEIRAS], 16, Color(0.88, 0.92, 1.0))
-	_label_geladeiras.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label_geladeiras.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	linha_geladeira.add_child(_label_geladeiras)
-
+	# Cartão: Geladeira de Bebidas.
+	var base_geladeira: Dictionary = _criar_cartao_aquisicao(
+		"Geladeira de Bebidas",
+		"R$ 150.00",
+		"Expositor refrigerado para Frios & Bebidas (Leite e Refrigerante)."
+	)
+	var painel_geladeira: PanelContainer = base_geladeira["painel"] as PanelContainer
+	var coluna_geladeira: VBoxContainer = base_geladeira["coluna"] as VBoxContainer
+	_label_geladeiras = _criar_rotulo("Geladeiras na loja: 0/%d" % MAX_GELADEIRAS, 12, COR_TEXTO)
+	coluna_geladeira.add_child(_label_geladeiras)
 	_botao_geladeira = Button.new()
+	_botao_geladeira.name = "BotaoComprarGeladeira"
 	_botao_geladeira.text = "Comprar Geladeira"
-	_botao_geladeira.custom_minimum_size = Vector2(220.0, 42.0)
-	_botao_geladeira.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_geladeira.custom_minimum_size = Vector2(0.0, 34.0)
+	_estilizar_botao(_botao_geladeira, COR_VERDE_BOTAO, Color.WHITE, 13)
 	_botao_geladeira.pressed.connect(_comprar_geladeira)
-	linha_geladeira.add_child(_botao_geladeira)
+	coluna_geladeira.add_child(_botao_geladeira)
+	linha_moveis.add_child(painel_geladeira)
 
-	return secao
+	coluna.add_child(_criar_rotulo("Equipe", 15, COR_DESTAQUE))
 
+	var linha_equipe: HBoxContainer = HBoxContainer.new()
+	linha_equipe.name = "LinhaEquipe"
+	linha_equipe.add_theme_constant_override("separation", 8)
+	linha_equipe.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coluna.add_child(linha_equipe)
 
-func _criar_secao_funcionarios() -> VBoxContainer:
-	var secao: VBoxContainer = VBoxContainer.new()
-	secao.name = "SecaoFuncionarios"
-	secao.add_theme_constant_override("separation", 6)
-
-	secao.add_child(_criar_rotulo("Funcionários", 22, Color(1.0, 0.88, 0.35)))
-
-	var linha_repositor: HBoxContainer = HBoxContainer.new()
-	linha_repositor.name = "LinhaRepositor"
-	linha_repositor.add_theme_constant_override("separation", 10)
-	secao.add_child(linha_repositor)
-
-	_label_repositor = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
-	_label_repositor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label_repositor.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	linha_repositor.add_child(_label_repositor)
-
+	# Cartão: Repositor.
+	var base_repositor: Dictionary = _criar_cartao_aquisicao(
+		"Repositor",
+		"Dia %d | R$ %.2f" % [DIA_MINIMO_REPOSITOR, CUSTO_REPOSITOR],
+		"Abastece prateleiras e geladeiras automaticamente. Custo fixo: R$ %.2f/dia." % CUSTO_FIXO_REPOSITOR
+	)
+	var painel_repositor: PanelContainer = base_repositor["painel"] as PanelContainer
+	var coluna_repositor: VBoxContainer = base_repositor["coluna"] as VBoxContainer
+	_label_repositor = _criar_rotulo("", 12, COR_TEXTO_SUAVE)
+	coluna_repositor.add_child(_label_repositor)
 	_botao_repositor = Button.new()
 	_botao_repositor.name = "BotaoContratarRepositor"
-	_botao_repositor.text = "Contratar Repositor (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_REPOSITOR, CUSTO_FIXO_REPOSITOR]
-	_botao_repositor.custom_minimum_size = Vector2(300.0, 42.0)
-	_botao_repositor.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_repositor.custom_minimum_size = Vector2(0.0, 34.0)
+	_estilizar_botao(_botao_repositor, COR_AZUL_BOTAO, Color.WHITE, 13)
 	_botao_repositor.pressed.connect(_comprar_repositor)
-	linha_repositor.add_child(_botao_repositor)
+	coluna_repositor.add_child(_botao_repositor)
+	linha_equipe.add_child(painel_repositor)
 
-	var linha: HBoxContainer = HBoxContainer.new()
-	linha.add_theme_constant_override("separation", 10)
-	secao.add_child(linha)
-
-	_label_operador = _criar_rotulo("", 16, Color(0.88, 0.92, 1.0))
-	_label_operador.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label_operador.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	linha.add_child(_label_operador)
-
+	# Cartão: Operador de Caixa.
+	var base_operador: Dictionary = _criar_cartao_aquisicao(
+		"Operador de Caixa",
+		"Dia %d | R$ %.2f" % [DIA_MINIMO_OPERADOR, CUSTO_OPERADOR],
+		"Atende a fila do caixa automaticamente em 3s. Custo fixo: R$ %.2f/dia." % CUSTO_FIXO_OPERADOR
+	)
+	var painel_operador: PanelContainer = base_operador["painel"] as PanelContainer
+	var coluna_operador: VBoxContainer = base_operador["coluna"] as VBoxContainer
+	_label_operador = _criar_rotulo("", 12, COR_TEXTO_SUAVE)
+	coluna_operador.add_child(_label_operador)
 	_botao_operador = Button.new()
 	_botao_operador.name = "BotaoContratarOperador"
-	_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_OPERADOR, CUSTO_FIXO_OPERADOR]
-	_botao_operador.custom_minimum_size = Vector2(300.0, 42.0)
-	_botao_operador.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_botao_operador.custom_minimum_size = Vector2(0.0, 34.0)
+	_estilizar_botao(_botao_operador, COR_AZUL_BOTAO, Color.WHITE, 13)
 	_botao_operador.pressed.connect(_comprar_operador)
-	linha.add_child(_botao_operador)
+	coluna_operador.add_child(_botao_operador)
+	linha_equipe.add_child(painel_operador)
 
-	return secao
+	coluna.add_child(_criar_rodape_encerrar_dia())
+	return rolagem
+
+
+func _criar_cartao_aquisicao(titulo: String, subtitulo: String, descricao: String) -> Dictionary:
+	var cartao: PanelContainer = PanelContainer.new()
+	cartao.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cartao.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cartao.add_theme_stylebox_override("panel", _criar_estilo(COR_CARTAO, COR_CARTAO_BORDA, 10, 1, 10, 8))
+	var coluna: VBoxContainer = VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 4)
+	cartao.add_child(coluna)
+
+	var topo: HBoxContainer = HBoxContainer.new()
+	topo.add_theme_constant_override("separation", 6)
+	coluna.add_child(topo)
+
+	var label_titulo: Label = _criar_rotulo(titulo, 16, COR_DESTAQUE)
+	label_titulo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	topo.add_child(label_titulo)
+
+	if not subtitulo.is_empty():
+		var label_subtitulo: Label = _criar_rotulo(subtitulo, 12, COR_TEXTO)
+		label_subtitulo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		topo.add_child(label_subtitulo)
+
+	var label_descricao: Label = _criar_rotulo(descricao, 12, COR_TEXTO_SUAVE)
+	label_descricao.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label_descricao.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	coluna.add_child(label_descricao)
+
+	return {
+		"painel": cartao,
+		"coluna": coluna,
+	}
+
+
+func _criar_rodape_encerrar_dia() -> PanelContainer:
+	var rodape: PanelContainer = PanelContainer.new()
+	rodape.name = "RodapeEncerrarDia"
+	rodape.add_theme_stylebox_override("panel", _criar_estilo(Color(0.12, 0.17, 0.27), COR_DESTAQUE.darkened(0.35), 8, 1, 10, 6))
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.add_theme_constant_override("separation", 10)
+	rodape.add_child(linha)
+
+	var info: Label = _criar_rotulo(
+		"O expediente encerra às 22:00. Depois disso, encerre o dia para ver o resumo e começar o dia seguinte.",
+		12,
+		COR_TEXTO_SUAVE
+	)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	linha.add_child(info)
+
+	_botao_encerrar_dia = Button.new()
+	_botao_encerrar_dia.name = "BotaoEncerrarDia"
+	_botao_encerrar_dia.text = "Encerrar o Dia (Ir para Amanhã)"
+	_botao_encerrar_dia.custom_minimum_size = Vector2(280.0, 36.0)
+	_botao_encerrar_dia.disabled = true
+	_estilizar_botao(_botao_encerrar_dia, COR_VERDE_BOTAO, Color.WHITE, 13)
+	_botao_encerrar_dia.pressed.connect(_solicitar_encerramento_dia)
+	linha.add_child(_botao_encerrar_dia)
+	return rodape
+
+
+# ---------------------------------------------------------------------------
+# Navegação e atualização da interface
+# ---------------------------------------------------------------------------
+
+func _mostrar_tela(indice: int) -> void:
+	_tela_atual = clampi(indice, 0, 2)
+	if _tela_compras != null:
+		_tela_compras.visible = _tela_atual == 0
+	if _tela_precos != null:
+		_tela_precos.visible = _tela_atual == 1
+	if _tela_moveis != null:
+		_tela_moveis.visible = _tela_atual == 2
+
+	for i in range(_botoes_aba.size()):
+		var botao_aba: Button = _botoes_aba[i]
+		if i == _tela_atual:
+			_estilizar_botao(botao_aba, COR_ABA_ATIVA, Color.WHITE, 14)
+		else:
+			_estilizar_botao(botao_aba, Color(0.09, 0.13, 0.21), COR_TEXTO_SUAVE, 14)
+
+	for i in range(_botoes_tarefa.size()):
+		var botao_tarefa: Button = _botoes_tarefa[i]
+		if i == _tela_atual:
+			_estilizar_botao(botao_tarefa, COR_AZUL_BOTAO, Color.WHITE, 12)
+		else:
+			_estilizar_botao(botao_tarefa, Color(0.12, 0.17, 0.27), COR_TEXTO_SUAVE, 12)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -554,14 +1105,17 @@ func abrir_sistema(player_ref: Node) -> void:
 	_jogador = player_ref
 	_aberto = true
 	if _jogador != null and is_instance_valid(_jogador) and _jogador.has_method("definir_bloqueado"):
-		_jogador.definir_bloqueado(true)
+		_jogador.call("definir_bloqueado", true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_atualizar_saldo()
+	_atualizar_relogio()
+	_atualizar_carrinho_ui()
 	_atualizar_precos_ui()
 	_atualizar_moveis_ui()
 	_atualizar_funcionarios_ui()
 	_atualizar_botao_encerrar_dia()
-	_definir_status("Encomende caixas, ajuste preços, compre móveis ou contrate um operador de caixa.")
+	_mostrar_tela(0)
+	_definir_status("Encomende caixas, ajuste preços, compre móveis ou contrate um funcionário.")
 	if _canvas != null:
 		_canvas.visible = true
 
@@ -573,9 +1127,48 @@ func fechar_sistema() -> void:
 	if _canvas != null:
 		_canvas.visible = false
 	if _jogador != null and is_instance_valid(_jogador) and _jogador.has_method("definir_bloqueado"):
-		_jogador.definir_bloqueado(false)
+		_jogador.call("definir_bloqueado", false)
 	_jogador = null
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _atualizar_relogio() -> void:
+	if _label_relogio == null:
+		return
+	var gm: Node = _obter_game_manager()
+	var texto: String = "Dia 1 | 08:00"
+	if gm != null:
+		var dia: int = _obter_dia_atual()
+		var hora: String = "08:00"
+		if gm.has_method("obter_hora_formatada"):
+			hora = str(gm.call("obter_hora_formatada"))
+		texto = "Dia %d | %s" % [dia, hora]
+		if _obter_bool_gm(gm, "expediente_encerrado"):
+			texto += " (Fechado)"
+	if _label_relogio.text != texto:
+		_label_relogio.text = texto
+
+
+func _atualizar_saldo() -> void:
+	if _label_saldo == null:
+		return
+	var gm: Node = _obter_game_manager()
+	var saldo: float = 0.0
+	if gm != null:
+		saldo = _obter_dinheiro_gm(gm)
+	var texto: String = "R$ %.2f" % saldo
+	if _label_saldo.text != texto:
+		_label_saldo.text = texto
+	if saldo < -0.004:
+		_label_saldo.add_theme_color_override("font_color", COR_LUCRO_NEGATIVO)
+	else:
+		_label_saldo.add_theme_color_override("font_color", COR_VERDE_TEXTO)
+
+
+func _definir_status(texto: String) -> void:
+	if _label_status != null:
+		_label_status.text = texto
+		_label_status.tooltip_text = texto
 
 
 func _normalizar_nome_produto(nome: String) -> String:
@@ -746,8 +1339,7 @@ func _atualizar_linha_pedido(nome: String) -> void:
 	if _labels_total_pedido.has(nome):
 		var label_total: Label = _labels_total_pedido[nome] as Label
 		if label_total != null:
-			var sufixo: String = "fardos" if quantidade > 1 else "fardo"
-			label_total.text = "%d %s = R$ %.2f" % [quantidade, sufixo, total]
+			label_total.text = "Total: R$ %.2f" % total
 	if _botoes_menos_qtd.has(nome):
 		var botao_menos: Button = _botoes_menos_qtd[nome] as Button
 		if botao_menos != null:
@@ -758,18 +1350,69 @@ func _atualizar_linha_pedido(nome: String) -> void:
 			botao_mais.disabled = quantidade >= QTD_MAXIMA_CAIXAS
 
 
-func _comprar_pedido(nome: String, custo_caixa: float) -> void:
-	var gm = _obter_game_manager()
+# ---------------------------------------------------------------------------
+# Carrinho unificado
+# ---------------------------------------------------------------------------
+
+func _caixas_carrinho() -> int:
+	var total_caixas: int = 0
+	for chave in _carrinho.keys():
+		total_caixas += maxi(int(_carrinho[chave]), 0)
+	return total_caixas
+
+
+func _total_carrinho() -> float:
+	var total: float = 0.0
+	for chave in _carrinho.keys():
+		var quantidade: int = maxi(int(_carrinho[chave]), 0)
+		if quantidade > 0:
+			total += float(quantidade) * _custo_caixa_do_produto(str(chave))
+	return total
+
+
+func _atualizar_carrinho_ui() -> void:
+	var total: float = _total_carrinho()
+	var caixas: int = _caixas_carrinho()
+	if _label_resumo_carrinho != null:
+		var sufixo: String = "caixa" if caixas == 1 else "caixas"
+		_label_resumo_carrinho.text = "Total: R$ %.2f | %d %s" % [total, caixas, sufixo]
+	var vazio: bool = caixas <= 0
+	if _botao_comprar_carrinho != null:
+		_botao_comprar_carrinho.disabled = vazio
+	if _botao_limpar_carrinho != null:
+		_botao_limpar_carrinho.disabled = vazio
+
+
+func _adicionar_ao_carrinho(nome: String) -> void:
+	var quantidade: int = _obter_quantidade_pedido(nome)
+	var atual: int = int(_carrinho.get(nome, 0))
+	_carrinho[nome] = atual + quantidade
+	_atualizar_carrinho_ui()
+	_definir_status("%d caixa(s) de %s adicionada(s) ao carrinho." % [quantidade, nome])
+
+
+func _limpar_carrinho() -> void:
+	for chave in _carrinho.keys():
+		_carrinho[chave] = 0
+	_atualizar_carrinho_ui()
+	_definir_status("Carrinho esvaziado.")
+
+
+func _comprar_carrinho() -> void:
+	var gm: Node = _obter_game_manager()
 	if gm == null:
 		_definir_status("Sistema de economia indisponível.")
 		return
 
-	var quantidade: int = _obter_quantidade_pedido(nome)
-	var total_pedido: float = custo_caixa * float(quantidade)
-	var saldo: float = float(gm.dinheiro)
-	var embalagem_pedido: String = "fardo(s)"
-	if saldo + 0.001 < total_pedido:
-		_definir_status("Saldo insuficiente para comprar %d %s de %s (faltam R$ %.2f)." % [quantidade, embalagem_pedido, nome, total_pedido - saldo])
+	var caixas: int = _caixas_carrinho()
+	if caixas <= 0:
+		_definir_status("Seu carrinho está vazio. Adicione caixas antes de comprar.")
+		return
+
+	var total_compra: float = _total_carrinho()
+	var saldo: float = _obter_dinheiro_gm(gm)
+	if saldo + 0.001 < total_compra:
+		_definir_status("Saldo insuficiente para finalizar o carrinho (faltam R$ %.2f)." % (total_compra - saldo))
 		return
 
 	var caminhao: Node = _obter_caminhao()
@@ -777,23 +1420,51 @@ func _comprar_pedido(nome: String, custo_caixa: float) -> void:
 		_definir_status("Caminhão de entrega indisponível no momento.")
 		return
 
-	gm.adicionar_dinheiro(-total_pedido)
+	# Instantâneo dos itens na ordem do catálogo para manter a entrega determinística.
+	var itens: Array[Dictionary] = []
+	for produto in CATALOGO:
+		var nome: String = str(produto["nome"])
+		var quantidade: int = maxi(int(_carrinho.get(nome, 0)), 0)
+		if quantidade > 0:
+			itens.append({
+				"nome": nome,
+				"quantidade": quantidade,
+			})
+	if itens.is_empty():
+		_atualizar_carrinho_ui()
+		_definir_status("Seu carrinho está vazio. Adicione caixas antes de comprar.")
+		return
+
+	if gm.has_method("adicionar_dinheiro"):
+		gm.call("adicionar_dinheiro", -total_compra)
+
 	var agendado: bool = false
-	if caminhao.has_method("adicionar_pedido"):
-		var pedido_agendado: Variant = caminhao.call("adicionar_pedido", nome, _categoria_do_produto(nome), quantidade, _obter_unidades_produto(nome))
-		agendado = bool(pedido_agendado)
-	else:
-		caminhao.enfileirar_caixas(nome, _categoria_do_produto(nome), quantidade, _obter_unidades_produto(nome))
-		var encerrado_variant: Variant = gm.get("expediente_encerrado")
-		if typeof(encerrado_variant) == TYPE_BOOL:
-			agendado = bool(encerrado_variant)
-	_definir_quantidade_pedido(nome, 1)
+	for item in itens:
+		var nome_item: String = str(item["nome"])
+		var quantidade_item: int = int(item["quantidade"])
+		var categoria_item: String = _categoria_do_produto(nome_item)
+		var unidades_item: int = _obter_unidades_produto(nome_item)
+		if caminhao.has_method("adicionar_pedido"):
+			var pedido_agendado: Variant = caminhao.call("adicionar_pedido", nome_item, categoria_item, quantidade_item, unidades_item)
+			if bool(pedido_agendado):
+				agendado = true
+		else:
+			caminhao.call("enfileirar_caixas", nome_item, categoria_item, quantidade_item, unidades_item)
+			if _obter_bool_gm(gm, "expediente_encerrado"):
+				agendado = true
+		_carrinho[nome_item] = 0
+
+	_atualizar_carrinho_ui()
 	_atualizar_saldo()
 	if agendado:
-		_definir_status("Pedido agendado! Será entregue às 08:00 do próximo dia.")
+		_definir_status("Compra agendada! %d caixa(s) serão entregues às 08:00 do próximo dia." % caixas)
 	else:
-		_definir_status("Pedido enviado! O caminhão está a caminho. (%d fardo(s) de %s)" % [quantidade, nome])
+		_definir_status("Compra enviada! %d caixa(s) a caminho da loja." % caixas)
 
+
+# ---------------------------------------------------------------------------
+# Móveis, funcionários e ciclo do dia
+# ---------------------------------------------------------------------------
 
 func _atualizar_botao_encerrar_dia() -> void:
 	if _botao_encerrar_dia == null:
@@ -801,10 +1472,10 @@ func _atualizar_botao_encerrar_dia() -> void:
 	var encerrado: bool = false
 	var gm: Node = _obter_game_manager()
 	if gm != null:
-		var encerrado_variant: Variant = gm.get("expediente_encerrado")
-		if typeof(encerrado_variant) == TYPE_BOOL:
-			encerrado = bool(encerrado_variant)
-	_botao_encerrar_dia.disabled = not encerrado
+		encerrado = _obter_bool_gm(gm, "expediente_encerrado")
+	var deve_ficar_desabilitado: bool = not encerrado
+	if _botao_encerrar_dia.disabled != deve_ficar_desabilitado:
+		_botao_encerrar_dia.disabled = deve_ficar_desabilitado
 
 
 func _solicitar_encerramento_dia() -> void:
@@ -826,7 +1497,7 @@ func _obter_caminhao() -> Node:
 
 
 func _comprar_prateleira() -> void:
-	var gm = _obter_game_manager()
+	var gm: Node = _obter_game_manager()
 	if gm == null:
 		_definir_status("Sistema de economia indisponível.")
 		return
@@ -844,28 +1515,29 @@ func _comprar_prateleira() -> void:
 		_definir_status("Não foi possível instalar a prateleira agora.")
 		return
 
-	var saldo: float = float(gm.dinheiro)
+	var saldo: float = _obter_dinheiro_gm(gm)
 	if saldo + 0.001 < CUSTO_PRATELEIRA:
-		_definir_status("Saldo insuficiente para comprar uma Nova Prateleira (faltam R$ %.2f)." % (CUSTO_PRATELEIRA - saldo))
+		_definir_status("Saldo insuficiente para comprar uma Nova Estante (faltam R$ %.2f)." % (CUSTO_PRATELEIRA - saldo))
 		return
 
-	gm.adicionar_dinheiro(-CUSTO_PRATELEIRA)
+	if gm.has_method("adicionar_dinheiro"):
+		gm.call("adicionar_dinheiro", -CUSTO_PRATELEIRA)
 
-	var prateleira = PrateleiraScript.new()
+	var prateleira: Variant = PrateleiraScript.new()
 	prateleira.name = "Prateleira%d" % (total_prateleiras + 1)
-	var posicao_slot: Vector3 = posicoes_expansao[_prateleiras_compradas]
+	var posicao_slot: Vector3 = posicoes_expansao[_prateleiras_compradas] as Vector3
 	prateleira.position = Vector3(posicao_slot.x, posicao_slot.y, posicao_slot.z)
 	prateleira.rotation_degrees = Vector3(0.0, rotacao_expansao_graus, 0.0)
 	_prateleiras_compradas += 1
-	pai.add_child(prateleira)
+	pai.add_child(prateleira as Node)
 
 	_atualizar_saldo()
 	_atualizar_moveis_ui()
-	_definir_status("Nova prateleira instalada no corredor de expansão (%d/%d na loja)." % [total_prateleiras + 1, MAX_PRATELEIRAS])
+	_definir_status("Nova estante instalada no corredor de expansão (%d/%d na loja)." % [total_prateleiras + 1, MAX_PRATELEIRAS])
 
 
 func _comprar_geladeira() -> void:
-	var gm = _obter_game_manager()
+	var gm: Node = _obter_game_manager()
 	if gm == null:
 		_definir_status("Sistema de economia indisponível.")
 		return
@@ -885,20 +1557,21 @@ func _comprar_geladeira() -> void:
 		_definir_status("Não foi possível instalar a geladeira agora.")
 		return
 
-	var saldo: float = float(gm.dinheiro)
+	var saldo: float = _obter_dinheiro_gm(gm)
 	if saldo + 0.001 < CUSTO_GELADEIRA:
 		_definir_status("Saldo insuficiente para comprar uma Geladeira de Bebidas (faltam R$ %.2f)." % (CUSTO_GELADEIRA - saldo))
 		return
 
-	gm.adicionar_dinheiro(-CUSTO_GELADEIRA)
+	if gm.has_method("adicionar_dinheiro"):
+		gm.call("adicionar_dinheiro", -CUSTO_GELADEIRA)
 
-	var geladeira = PrateleiraScript.new()
+	var geladeira: Variant = PrateleiraScript.new()
 	geladeira.tipo_movel = "geladeira"
 	geladeira.name = "Geladeira%d" % (total_geladeiras + 1)
 	var posicao_slot: Vector3 = posicoes_geladeiras[_geladeiras_compradas] as Vector3
 	geladeira.position = posicao_slot
 	_geladeiras_compradas += 1
-	pai.add_child(geladeira)
+	pai.add_child(geladeira as Node)
 
 	_atualizar_saldo()
 	_atualizar_moveis_ui()
@@ -911,7 +1584,7 @@ func _comprar_repositor() -> void:
 		_definir_status("Sistema de economia indisponível.")
 		return
 
-	if _repositor_contratado or bool(gm.repositor_contratado):
+	if _repositor_contratado or _obter_bool_gm(gm, "repositor_contratado"):
 		_definir_status("O Repositor já foi contratado.")
 		_atualizar_funcionarios_ui()
 		return
@@ -921,17 +1594,18 @@ func _comprar_repositor() -> void:
 		_atualizar_funcionarios_ui()
 		return
 
-	var saldo: float = float(gm.dinheiro)
+	var saldo: float = _obter_dinheiro_gm(gm)
 	if saldo + 0.001 < CUSTO_REPOSITOR:
 		_definir_status("Saldo insuficiente para contratar o Repositor (faltam R$ %.2f)." % (CUSTO_REPOSITOR - saldo))
 		return
 
-	gm.adicionar_dinheiro(-CUSTO_REPOSITOR)
+	if gm.has_method("adicionar_dinheiro"):
+		gm.call("adicionar_dinheiro", -CUSTO_REPOSITOR)
 	_repositor_contratado = true
 	if gm.has_method("definir_repositor_contratado"):
-		gm.definir_repositor_contratado(true)
+		gm.call("definir_repositor_contratado", true)
 	else:
-		gm.repositor_contratado = true
+		gm.set("repositor_contratado", true)
 
 	_atualizar_saldo()
 	_atualizar_funcionarios_ui()
@@ -944,7 +1618,7 @@ func _comprar_operador() -> void:
 		_definir_status("Sistema de economia indisponível.")
 		return
 
-	if _operador_contratado or bool(gm.operador_contratado):
+	if _operador_contratado or _obter_bool_gm(gm, "operador_contratado"):
 		_definir_status("O Operador de Caixa já foi contratado.")
 		_atualizar_funcionarios_ui()
 		return
@@ -954,17 +1628,18 @@ func _comprar_operador() -> void:
 		_atualizar_funcionarios_ui()
 		return
 
-	var saldo: float = float(gm.dinheiro)
+	var saldo: float = _obter_dinheiro_gm(gm)
 	if saldo + 0.001 < CUSTO_OPERADOR:
 		_definir_status("Saldo insuficiente para contratar o Operador de Caixa (faltam R$ %.2f)." % (CUSTO_OPERADOR - saldo))
 		return
 
-	gm.adicionar_dinheiro(-CUSTO_OPERADOR)
+	if gm.has_method("adicionar_dinheiro"):
+		gm.call("adicionar_dinheiro", -CUSTO_OPERADOR)
 	_operador_contratado = true
 	if gm.has_method("definir_operador_contratado"):
-		gm.definir_operador_contratado(true)
+		gm.call("definir_operador_contratado", true)
 	else:
-		gm.operador_contratado = true
+		gm.set("operador_contratado", true)
 
 	_atualizar_saldo()
 	_atualizar_funcionarios_ui()
@@ -972,40 +1647,44 @@ func _comprar_operador() -> void:
 
 
 func _atualizar_moveis_ui() -> void:
-	if _label_moveis == null:
-		return
 	var total_prateleiras: int = 0
 	var total_geladeiras: int = 0
 	if is_inside_tree():
 		total_prateleiras = get_tree().get_nodes_in_group("prateleira").size()
 		total_geladeiras = get_tree().get_nodes_in_group("geladeira").size()
-	_label_moveis.text = "Nova Prateleira — R$ %.2f\nPrateleiras na loja: %d/%d" % [CUSTO_PRATELEIRA, total_prateleiras, MAX_PRATELEIRAS]
+	if _label_moveis != null:
+		_label_moveis.text = "Prateleiras na loja: %d/%d" % [total_prateleiras, MAX_PRATELEIRAS]
 	if _botao_prateleira != null:
-		_botao_prateleira.disabled = total_prateleiras >= MAX_PRATELEIRAS
+		var limite_prateleiras: bool = total_prateleiras >= MAX_PRATELEIRAS
+		_botao_prateleira.disabled = limite_prateleiras
+		_botao_prateleira.text = "Limite de Estantes Atingido" if limite_prateleiras else "Comprar Nova Estante"
 	if _label_geladeiras != null:
-		_label_geladeiras.text = "Geladeira de Bebidas — R$ %.2f\nGeladeiras na loja: %d/%d" % [CUSTO_GELADEIRA, total_geladeiras, MAX_GELADEIRAS]
+		_label_geladeiras.text = "Geladeiras na loja: %d/%d" % [total_geladeiras, MAX_GELADEIRAS]
 	if _botao_geladeira != null:
-		_botao_geladeira.disabled = total_geladeiras >= MAX_GELADEIRAS
+		var limite_geladeiras: bool = total_geladeiras >= MAX_GELADEIRAS
+		_botao_geladeira.disabled = limite_geladeiras
+		_botao_geladeira.text = "Limite de Geladeiras Atingido" if limite_geladeiras else "Comprar Geladeira"
 
 
 func _atualizar_funcionarios_ui() -> void:
 	var contratado: bool = _operador_contratado
 	var repositor_contratado: bool = _repositor_contratado
 	var gm: Node = _obter_game_manager()
-	if gm != null and bool(gm.operador_contratado):
+	if gm != null and _obter_bool_gm(gm, "operador_contratado"):
 		contratado = true
 		_operador_contratado = true
-	if gm != null and bool(gm.repositor_contratado):
+	if gm != null and _obter_bool_gm(gm, "repositor_contratado"):
 		repositor_contratado = true
 		_repositor_contratado = true
 	var dia_atual: int = _obter_dia_atual()
+
 	if _label_repositor != null:
 		if repositor_contratado:
-			_label_repositor.text = "Repositor: contratado\nAbastece prateleiras e geladeiras | Custo fixo diário: +R$ %.2f" % CUSTO_FIXO_REPOSITOR
+			_label_repositor.text = "Contratado | Abastece a loja automaticamente (+R$ %.2f/dia)" % CUSTO_FIXO_REPOSITOR
 		elif dia_atual < DIA_MINIMO_REPOSITOR:
-			_label_repositor.text = "Repositor: bloqueado\nDisponível a partir do Dia %d | Salário: R$ %.2f/dia" % [DIA_MINIMO_REPOSITOR, CUSTO_FIXO_REPOSITOR]
+			_label_repositor.text = "Bloqueado | Disponível a partir do Dia %d" % DIA_MINIMO_REPOSITOR
 		else:
-			_label_repositor.text = "Repositor: não contratado\nAbastece a loja automaticamente por R$ %.2f de custo fixo diário" % CUSTO_FIXO_REPOSITOR
+			_label_repositor.text = "Não contratado | Custo fixo: R$ %.2f/dia" % CUSTO_FIXO_REPOSITOR
 	if _botao_repositor != null:
 		if repositor_contratado:
 			_botao_repositor.disabled = true
@@ -1015,14 +1694,15 @@ func _atualizar_funcionarios_ui() -> void:
 			_botao_repositor.text = "Disponível a partir do Dia %d (R$ %.2f)" % [DIA_MINIMO_REPOSITOR, CUSTO_REPOSITOR]
 		else:
 			_botao_repositor.disabled = false
-			_botao_repositor.text = "Contratar Repositor (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_REPOSITOR, CUSTO_FIXO_REPOSITOR]
+			_botao_repositor.text = "Contratar Repositor (R$ %.2f)" % CUSTO_REPOSITOR
+
 	if _label_operador != null:
 		if contratado:
-			_label_operador.text = "Operador de Caixa: contratado\nAtende a fila em 3s | Custo fixo diário: +R$ %.2f" % CUSTO_FIXO_OPERADOR
+			_label_operador.text = "Contratado | Atende a fila em 3s (+R$ %.2f/dia)" % CUSTO_FIXO_OPERADOR
 		elif dia_atual < DIA_MINIMO_OPERADOR:
-			_label_operador.text = "Operador de Caixa: bloqueado\nDisponível a partir do Dia %d | Salário: R$ %.2f/dia" % [DIA_MINIMO_OPERADOR, CUSTO_FIXO_OPERADOR]
+			_label_operador.text = "Bloqueado | Disponível a partir do Dia %d" % DIA_MINIMO_OPERADOR
 		else:
-			_label_operador.text = "Operador de Caixa: não contratado\nAtende a fila automaticamente por R$ %.2f de custo fixo diário" % CUSTO_FIXO_OPERADOR
+			_label_operador.text = "Não contratado | Custo fixo: R$ %.2f/dia" % CUSTO_FIXO_OPERADOR
 	if _botao_operador != null:
 		if contratado:
 			_botao_operador.disabled = true
@@ -1032,7 +1712,7 @@ func _atualizar_funcionarios_ui() -> void:
 			_botao_operador.text = "Disponível a partir do Dia %d (R$ %.2f)" % [DIA_MINIMO_OPERADOR, CUSTO_OPERADOR]
 		else:
 			_botao_operador.disabled = false
-			_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f | Salário: R$ %.0f/dia)" % [CUSTO_OPERADOR, CUSTO_FIXO_OPERADOR]
+			_botao_operador.text = "Contratar Operador de Caixa (R$ %.2f)" % CUSTO_OPERADOR
 
 
 func _alterar_preco(nome: String, delta: float) -> void:
@@ -1047,7 +1727,7 @@ func _alterar_preco(nome: String, delta: float) -> void:
 	for grupo in ["prateleira", "geladeira"]:
 		for movel in get_tree().get_nodes_in_group(str(grupo)):
 			if movel.has_method("definir_preco"):
-				movel.definir_preco(novo_preco, nome)
+				movel.call("definir_preco", novo_preco, nome)
 
 	_atualizar_precos_ui()
 	_definir_status("Preço de %s ajustado para R$ %.2f." % [nome, novo_preco])
@@ -1065,24 +1745,25 @@ func _atualizar_precos_ui() -> void:
 			if label_preco != null:
 				label_preco.text = "R$ %.2f" % preco_atual
 
-		if _labels_custo_mercado.has(nome):
-			var label_custo_mercado: Label = _labels_custo_mercado[nome] as Label
-			if label_custo_mercado != null:
-				label_custo_mercado.text = "Categoria: %s | Custo un.: R$ %.2f | Mercado: R$ %.2f" % [
-					_categoria_do_produto(nome),
-					custo_unitario,
-					preco_mercado,
-				]
+		if _labels_custo_unitario.has(nome):
+			var label_custo: Label = _labels_custo_unitario[nome] as Label
+			if label_custo != null:
+				label_custo.text = "R$ %.2f" % custo_unitario
+
+		if _labels_mercado.has(nome):
+			var label_mercado: Label = _labels_mercado[nome] as Label
+			if label_mercado != null:
+				label_mercado.text = "R$ %.2f" % preco_mercado
 
 		var lucro_unitario: float = preco_atual - custo_unitario
 		if _labels_lucro.has(nome):
 			var label_lucro: Label = _labels_lucro[nome] as Label
 			if label_lucro != null:
 				if lucro_unitario < -0.004:
-					label_lucro.text = "Lucro un.: -R$ %.2f" % absf(lucro_unitario)
+					label_lucro.text = "-R$ %.2f" % absf(lucro_unitario)
 					label_lucro.add_theme_color_override("font_color", COR_LUCRO_NEGATIVO)
 				else:
-					label_lucro.text = "Lucro un.: R$ %.2f" % lucro_unitario
+					label_lucro.text = "R$ %.2f" % lucro_unitario
 					var cor_lucro: Color = COR_LUCRO_POSITIVO if lucro_unitario > 0.004 else COR_IMPACTO_NEUTRO
 					label_lucro.add_theme_color_override("font_color", cor_lucro)
 
@@ -1091,23 +1772,30 @@ func _atualizar_precos_ui() -> void:
 			var label_impacto: Label = _labels_impacto[nome] as Label
 			if label_impacto != null:
 				var sinal: String = "+" if impacto > 0 else ""
-				label_impacto.text = "Impacto nas vendas: %s%d%%" % [sinal, impacto]
+				label_impacto.text = "%s%d%%" % [sinal, impacto]
 				label_impacto.add_theme_color_override("font_color", _cor_impacto(impacto))
 
 
-func _atualizar_saldo() -> void:
-	if _label_saldo == null:
-		return
-	var gm = _obter_game_manager()
-	var saldo: float = 0.0
-	if gm != null:
-		saldo = float(gm.dinheiro)
-	_label_saldo.text = "Saldo: R$ %.2f" % saldo
+# ---------------------------------------------------------------------------
+# Acesso ao GameManager
+# ---------------------------------------------------------------------------
+
+func _obter_bool_gm(gm: Node, propriedade: String) -> bool:
+	if gm == null:
+		return false
+	var valor: Variant = gm.get(propriedade)
+	if typeof(valor) == TYPE_BOOL:
+		return bool(valor)
+	return false
 
 
-func _definir_status(texto: String) -> void:
-	if _label_status != null:
-		_label_status.text = texto
+func _obter_dinheiro_gm(gm: Node) -> float:
+	if gm == null:
+		return 0.0
+	var valor: Variant = gm.get("dinheiro")
+	if typeof(valor) == TYPE_FLOAT or typeof(valor) == TYPE_INT:
+		return float(valor)
+	return 0.0
 
 
 func _obter_dia_atual() -> int:
@@ -1115,13 +1803,15 @@ func _obter_dia_atual() -> int:
 	if gm == null:
 		return 1
 	var dia_variant: Variant = gm.get("dia_atual")
-	if typeof(dia_variant) == TYPE_INT:
-		return int(dia_variant)
+	if typeof(dia_variant) == TYPE_INT or typeof(dia_variant) == TYPE_FLOAT:
+		return maxi(int(dia_variant), 1)
 	return 1
 
 
-func _obter_game_manager():
+func _obter_game_manager() -> Node:
 	if _game_manager != null and is_instance_valid(_game_manager):
 		return _game_manager
+	if not is_inside_tree():
+		return null
 	_game_manager = get_tree().get_first_node_in_group("game_manager")
 	return _game_manager
