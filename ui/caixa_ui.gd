@@ -5,6 +5,7 @@ extends CanvasLayer
 ## pagamento e troco fica em scripts/caixa_registradora.gd.
 
 signal fechar_solicitado
+signal bipar_solicitado
 signal digito_pressionado(digito: String)
 signal virgula_pressionada
 signal limpar_cartao_solicitado
@@ -17,6 +18,7 @@ signal confirmar_dinheiro_solicitado
 const ALTURA_MAXIMA_LISTA_ITENS: float = 110.0
 const ALTURA_LINHA_ITEM: float = 20.0
 const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
+const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
 
 # Gaveta de dinheiro: fileira superior de cédulas e fileira inferior de moedas.
 const VALORES_CEDULAS: Array[float] = [2.0, 5.0, 10.0, 20.0, 50.0]
@@ -55,6 +57,14 @@ const BORDAS_MOEDAS: Array[Color] = [
 
 var _construido: bool = false
 var _painel: PanelContainer = null
+var _painel_leitura: VBoxContainer = null
+var _titulo_cesta: Label = null
+var _cartao_item: PanelContainer = null
+var _icone_proximo_item: TextureRect = null
+var _label_nome_item: Label = null
+var _label_preco_item: Label = null
+var _botao_bipar: Button = null
+var _label_aviso_pagamento: Label = null
 var _titulo_itens: Label = null
 var _rolagem_itens: ScrollContainer = null
 var _lista_itens: VBoxContainer = null
@@ -69,6 +79,8 @@ var _label_troco_selecionado: Label = null
 var _gaveta: PanelContainer = null
 var _botao_confirmar_dinheiro: Button = null
 var _label_status: Label = null
+var _pagamento_liberado: bool = false
+var _forma_pagamento_atual: String = "Cartão"
 
 
 ## Constrói toda a árvore de controles. Deve ser chamado uma única vez.
@@ -121,7 +133,9 @@ func construir() -> void:
 	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coluna.add_child(titulo)
 
-	_titulo_itens = _criar_rotulo("Itens da Compra", 14, Color(0.75, 0.80, 0.88))
+	_montar_painel_leitura(coluna)
+
+	_titulo_itens = _criar_rotulo("Cupom Fiscal", 14, Color(0.75, 0.80, 0.88))
 	_titulo_itens.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coluna.add_child(_titulo_itens)
 
@@ -153,6 +167,12 @@ func construir() -> void:
 
 	coluna.add_child(HSeparator.new())
 
+	_label_aviso_pagamento = _criar_rotulo("Passe todos os produtos no leitor para cobrar", 16, Color(1.0, 0.82, 0.35))
+	_label_aviso_pagamento.name = "AvisoPagamento"
+	_label_aviso_pagamento.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label_aviso_pagamento.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	coluna.add_child(_label_aviso_pagamento)
+
 	_montar_secao_cartao(coluna)
 	_montar_secao_dinheiro(coluna)
 
@@ -182,6 +202,83 @@ func _criar_botao(texto: String, minimo: Vector2) -> Button:
 	botao.text = texto
 	botao.custom_minimum_size = minimo
 	return botao
+
+
+## Painel/esteira de leitura: mostra o próximo item da cesta e o botão de bipar.
+func _montar_painel_leitura(coluna: VBoxContainer) -> void:
+	_painel_leitura = VBoxContainer.new()
+	_painel_leitura.name = "PainelLeitura"
+	_painel_leitura.add_theme_constant_override("separation", 6)
+	coluna.add_child(_painel_leitura)
+
+	_titulo_cesta = _criar_rotulo("Itens na Cesta (Restantes: 0)", 16, Color(0.75, 0.90, 1.0))
+	_titulo_cesta.name = "TituloCesta"
+	_titulo_cesta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_painel_leitura.add_child(_titulo_cesta)
+
+	_cartao_item = PanelContainer.new()
+	_cartao_item.name = "CartaoProximoItem"
+	_cartao_item.mouse_filter = Control.MOUSE_FILTER_STOP
+	_cartao_item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_cartao_item.tooltip_text = "Clique para passar o produto no leitor"
+	var estilo_cartao: StyleBoxFlat = StyleBoxFlat.new()
+	estilo_cartao.bg_color = Color(0.15, 0.20, 0.25)
+	estilo_cartao.border_color = Color(0.35, 0.65, 0.85)
+	estilo_cartao.set_border_width_all(2)
+	estilo_cartao.set_corner_radius_all(8)
+	estilo_cartao.set_content_margin_all(10)
+	_cartao_item.add_theme_stylebox_override("panel", estilo_cartao)
+	_cartao_item.gui_input.connect(_ao_clique_cartao_item)
+	_painel_leitura.add_child(_cartao_item)
+
+	var linha: HBoxContainer = HBoxContainer.new()
+	linha.name = "ConteudoItem"
+	linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	linha.add_theme_constant_override("separation", 12)
+	_cartao_item.add_child(linha)
+
+	_icone_proximo_item = TextureRect.new()
+	_icone_proximo_item.name = "IconeProximoItem"
+	_icone_proximo_item.custom_minimum_size = Vector2(56.0, 56.0)
+	_icone_proximo_item.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_icone_proximo_item.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_icone_proximo_item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	linha.add_child(_icone_proximo_item)
+
+	var textos: VBoxContainer = VBoxContainer.new()
+	textos.name = "TextosItem"
+	textos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	textos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	linha.add_child(textos)
+
+	_label_nome_item = _criar_rotulo("", 18, Color(1.0, 1.0, 1.0))
+	_label_nome_item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	textos.add_child(_label_nome_item)
+
+	_label_preco_item = _criar_rotulo("", 15, Color(1.0, 0.88, 0.35))
+	_label_preco_item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	textos.add_child(_label_preco_item)
+
+	_botao_bipar = _criar_botao("BIPAR ITEM [ESPAÇO]", Vector2(420.0, 52.0))
+	_botao_bipar.name = "BotaoBiparItem"
+	_botao_bipar.focus_mode = Control.FOCUS_NONE
+	_botao_bipar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_botao_bipar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_botao_bipar.add_theme_font_size_override("font_size", 20)
+	_botao_bipar.add_theme_color_override("font_color", Color(0.05, 0.10, 0.06))
+	_botao_bipar.add_theme_color_override("font_hover_color", Color(0.05, 0.10, 0.06))
+	_botao_bipar.add_theme_color_override("font_pressed_color", Color(0.05, 0.10, 0.06))
+	_botao_bipar.add_theme_color_override("font_focus_color", Color(0.05, 0.10, 0.06))
+	var estilo_normal: StyleBoxFlat = _criar_estilo_gaveta(Color(0.45, 0.88, 0.55), Color(0.22, 0.58, 0.30), 8, 2)
+	var estilo_hover: StyleBoxFlat = _criar_estilo_gaveta(Color(0.55, 0.95, 0.64), Color(0.26, 0.66, 0.35), 8, 2)
+	var estilo_pressed: StyleBoxFlat = _criar_estilo_gaveta(Color(0.36, 0.78, 0.46), Color(0.22, 0.58, 0.30), 8, 2)
+	_botao_bipar.add_theme_stylebox_override("normal", estilo_normal)
+	_botao_bipar.add_theme_stylebox_override("hover", estilo_hover)
+	_botao_bipar.add_theme_stylebox_override("pressed", estilo_pressed)
+	_botao_bipar.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_botao_bipar.pressed.connect(_ao_pressionar_bipar)
+	_painel_leitura.add_child(_botao_bipar)
 
 
 func _montar_secao_cartao(coluna: VBoxContainer) -> void:
@@ -398,6 +495,22 @@ func _ao_pressionar_sair() -> void:
 	fechar_solicitado.emit()
 
 
+func _ao_pressionar_bipar() -> void:
+	bipar_solicitado.emit()
+
+
+## Clique no cartão do próximo item também passa o produto no leitor.
+func _ao_clique_cartao_item(evento: InputEvent) -> void:
+	if not (evento is InputEventMouseButton):
+		return
+	var clique: InputEventMouseButton = evento as InputEventMouseButton
+	if not clique.pressed or clique.button_index != MOUSE_BUTTON_LEFT:
+		return
+	bipar_solicitado.emit()
+	if is_inside_tree():
+		get_viewport().set_input_as_handled()
+
+
 func _ao_pressionar_digito(digito: String) -> void:
 	_tocar_clique_ui()
 	digito_pressionado.emit(digito)
@@ -501,9 +614,9 @@ func atualizar_itens(itens: Array) -> void:
 
 	if _titulo_itens != null:
 		if total_unidades > 0:
-			_titulo_itens.text = "Itens da Compra (%d itens)" % total_unidades
+			_titulo_itens.text = "Cupom Fiscal (%d itens)" % total_unidades
 		else:
-			_titulo_itens.text = "Itens da Compra"
+			_titulo_itens.text = "Cupom Fiscal"
 
 	_ajustar_altura_lista_itens(grupos.size())
 
@@ -518,16 +631,61 @@ func _ajustar_altura_lista_itens(linhas: int) -> void:
 
 
 func atualizar_resumo(total: float, forma_pagamento: String) -> void:
+	_forma_pagamento_atual = forma_pagamento
 	if _label_total != null:
 		_label_total.text = "Total a Pagar: R$ %.2f" % total
 	if _label_forma != null:
 		_label_forma.text = "Forma de pagamento: %s" % forma_pagamento
+	_atualizar_visibilidade_pagamento()
 
-	var pagamento_cartao: bool = forma_pagamento == "Cartão"
+
+## Atualiza a etapa de leitura: painel da cesta, aviso, total parcial e
+## liberação/bloqueio da área de pagamento.
+func atualizar_leitura(pendentes: Array[Dictionary], total_parcial: float, total_final: float, liberado: bool) -> void:
+	_pagamento_liberado = liberado
+	var restantes: int = pendentes.size()
+
+	if _painel_leitura != null:
+		_painel_leitura.visible = restantes > 0
+	if _titulo_cesta != null:
+		_titulo_cesta.text = "Itens na Cesta (Restantes: %d)" % restantes
+	if _botao_bipar != null:
+		_botao_bipar.disabled = restantes <= 0
+
+	if restantes > 0:
+		var proximo: Dictionary = pendentes[0]
+		var nome: String = str(proximo.get("nome", "Produto"))
+		var preco: float = float(proximo.get("preco", 0.0))
+		if _label_nome_item != null:
+			_label_nome_item.text = nome
+		if _label_preco_item != null:
+			_label_preco_item.text = "Preço unitário: R$ %.2f" % preco
+		if _icone_proximo_item != null:
+			_icone_proximo_item.texture = TexturasProcedurais.obter_icone_produto(nome)
+
+	if _label_aviso_pagamento != null:
+		if restantes > 0:
+			_label_aviso_pagamento.text = "Passe todos os produtos no leitor para cobrar"
+			_label_aviso_pagamento.add_theme_color_override("font_color", Color(1.0, 0.82, 0.35))
+		else:
+			_label_aviso_pagamento.text = "Todos os itens bipados! Receba o pagamento:"
+			_label_aviso_pagamento.add_theme_color_override("font_color", Color(0.68, 0.95, 0.70))
+
+	if _label_total != null:
+		if restantes > 0:
+			_label_total.text = "Total Parcial: R$ %.2f" % total_parcial
+		else:
+			_label_total.text = "Total a Pagar: R$ %.2f" % total_final
+
+	_atualizar_visibilidade_pagamento()
+
+
+func _atualizar_visibilidade_pagamento() -> void:
+	var pagamento_cartao: bool = _forma_pagamento_atual == "Cartão"
 	if _secao_cartao != null:
-		_secao_cartao.visible = pagamento_cartao
+		_secao_cartao.visible = _pagamento_liberado and pagamento_cartao
 	if _secao_dinheiro != null:
-		_secao_dinheiro.visible = not pagamento_cartao
+		_secao_dinheiro.visible = _pagamento_liberado and not pagamento_cartao
 
 
 func atualizar_cartao(valor_digitado: float) -> void:

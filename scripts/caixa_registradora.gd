@@ -38,10 +38,13 @@ var _jogador = null
 var _cliente_atendido = null
 var _forma_pagamento: String = "Cartão"
 var _total: float = 0.0
+var _total_bipado: float = 0.0
 var _entregue: float = 0.0
 var _troco_necessario: float = 0.0
 var _troco_selecionado: float = 0.0
 var _entrada_cartao: String = ""
+var itens_pendentes: Array[Dictionary] = []
+var itens_bipados: Array[Dictionary] = []
 
 var _ui: CaixaUIScript = null
 
@@ -349,6 +352,7 @@ func _montar_interface() -> void:
 	add_child(_ui)
 	_ui.construir()
 	_ui.fechar_solicitado.connect(fechar_atendimento)
+	_ui.bipar_solicitado.connect(_ao_solicitar_bipe)
 	_ui.digito_pressionado.connect(_ao_digitar_digito)
 	_ui.virgula_pressionada.connect(_ao_digitar_virgula)
 	_ui.limpar_cartao_solicitado.connect(_ao_limpar_cartao)
@@ -373,6 +377,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if tecla == KEY_ESCAPE or event.is_action_pressed("ui_cancel"):
 		fechar_atendimento()
 		get_viewport().set_input_as_handled()
+		return
+	if not itens_pendentes.is_empty():
+		if tecla == KEY_SPACE or event.is_action_pressed("ui_accept"):
+			bipar_proximo_item()
+			get_viewport().set_input_as_handled()
 		return
 	if _forma_pagamento != "Cartão":
 		return
@@ -407,6 +416,15 @@ func abrir_atendimento(player_ref: Node) -> bool:
 	_cliente_atendido = cliente
 	_jogador = player_ref
 	_total = total_cliente
+	_total_bipado = 0.0
+	itens_pendentes.clear()
+	itens_bipados.clear()
+	var itens_cliente: Array = cliente.itens
+	for item_variant in itens_cliente:
+		if typeof(item_variant) != TYPE_DICTIONARY:
+			continue
+		var item_copia: Dictionary = (item_variant as Dictionary).duplicate()
+		itens_pendentes.append(item_copia)
 
 	# Forma de pagamento sorteada para o cliente (Cartão ou Dinheiro).
 	var forma_sorteada = cliente.get("forma_pagamento")
@@ -445,30 +463,77 @@ func fechar_atendimento() -> void:
 	_cliente_atendido = null
 	_entrada_cartao = ""
 	_troco_selecionado = 0.0
+	_total_bipado = 0.0
+	itens_pendentes.clear()
+	itens_bipados.clear()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-func _preencher_lista_itens(cliente) -> void:
+func _preencher_lista_itens() -> void:
 	if _ui == null:
 		return
-	var itens: Array = []
-	if cliente != null and is_instance_valid(cliente):
-		itens = cliente.itens
-	_ui.atualizar_itens(itens)
+	_ui.atualizar_itens(itens_bipados)
 
 
-func _preencher_atendimento(cliente) -> void:
+func _preencher_atendimento(_cliente) -> void:
 	if _ui == null:
 		return
-	_preencher_lista_itens(cliente)
+	_preencher_lista_itens()
 	_ui.atualizar_resumo(_total, _forma_pagamento)
+	_atualizar_ui_leitura()
 	_atualizar_ui_cartao()
 	_atualizar_ui_dinheiro()
 
+	if itens_pendentes.is_empty():
+		_definir_status_pagamento()
+	else:
+		_definir_status("Pressione ESPAÇO ou clique no item para passar no leitor.")
+
+
+func _definir_status_pagamento() -> void:
 	if _forma_pagamento == "Cartão":
 		_definir_status("Digite o valor exato da compra e clique em Confirmar.")
 	else:
 		_definir_status("Selecione as notas e moedas para formar o troco necessário.")
+
+
+func _pode_receber_pagamento() -> bool:
+	return _atendimento_aberto and itens_pendentes.is_empty()
+
+
+func _atualizar_ui_leitura() -> void:
+	if _ui == null:
+		return
+	var liberado: bool = itens_pendentes.is_empty()
+	_ui.atualizar_leitura(itens_pendentes, _total_bipado, _total, liberado)
+
+
+func _ao_solicitar_bipe() -> void:
+	bipar_proximo_item()
+
+
+## Passa 1 unidade do próximo item pendente no leitor, atualiza o cupom e o
+## total parcial. Retorna true se havia item para bipar.
+func bipar_proximo_item() -> bool:
+	if not _atendimento_aberto:
+		return false
+	if itens_pendentes.is_empty():
+		return false
+
+	var item: Dictionary = itens_pendentes[0]
+	itens_pendentes.remove_at(0)
+	itens_bipados.append(item)
+	_total_bipado += float(item.get("preco", 0.0))
+	_tocar_som_bipe_caixa()
+
+	_preencher_lista_itens()
+	_atualizar_ui_leitura()
+
+	if itens_pendentes.is_empty():
+		_definir_status_pagamento()
+	else:
+		_definir_status("Pressione ESPAÇO ou clique no item para passar no leitor.")
+	return true
 
 
 func _em_centavos(valor: float) -> int:
@@ -500,7 +565,7 @@ func _atualizar_ui_dinheiro() -> void:
 
 
 func _ao_digitar_digito(digito: String) -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Cartão":
 		return
 	if not digito.is_valid_int():
 		return
@@ -520,7 +585,7 @@ func _ao_digitar_digito(digito: String) -> void:
 
 
 func _ao_digitar_virgula() -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Cartão":
 		return
 	if _entrada_cartao.contains(","):
 		return
@@ -533,7 +598,7 @@ func _ao_digitar_virgula() -> void:
 
 
 func _ao_limpar_cartao() -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Cartão":
 		return
 	_entrada_cartao = ""
 	_atualizar_ui_cartao()
@@ -541,7 +606,7 @@ func _ao_limpar_cartao() -> void:
 
 
 func _ao_confirmar_cartao() -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Cartão":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Cartão":
 		return
 	if _entrada_cartao.is_empty():
 		_definir_status("Digite o valor da compra antes de confirmar.")
@@ -555,7 +620,7 @@ func _ao_confirmar_cartao() -> void:
 
 
 func _adicionar_troco(valor: float) -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Dinheiro":
 		return
 	_troco_selecionado = float(_em_centavos(_troco_selecionado + valor)) / 100.0
 	_atualizar_ui_dinheiro()
@@ -564,7 +629,7 @@ func _adicionar_troco(valor: float) -> void:
 
 ## Clique direito na gaveta: subtrai o valor da cédula/moeda sem ficar negativo.
 func _remover_troco(valor: float) -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Dinheiro":
 		return
 	var centavos_atual: int = _em_centavos(_troco_selecionado)
 	if centavos_atual <= 0:
@@ -591,7 +656,7 @@ func _mensagem_troco() -> String:
 
 
 func _ao_zerar_troco() -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Dinheiro":
 		return
 	_troco_selecionado = 0.0
 	_atualizar_ui_dinheiro()
@@ -602,7 +667,7 @@ func _ao_zerar_troco() -> void:
 
 
 func _ao_confirmar_dinheiro() -> void:
-	if not _atendimento_aberto or _forma_pagamento != "Dinheiro":
+	if not _pode_receber_pagamento() or _forma_pagamento != "Dinheiro":
 		return
 	if _em_centavos(_troco_selecionado) != _em_centavos(_troco_necessario):
 		_definir_status("Troco incorreto. O troco necessário é R$ %.2f." % _troco_necessario)
