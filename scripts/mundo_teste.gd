@@ -16,7 +16,7 @@ const SuporteCestinhasScript = preload("res://scripts/suporte_cestinhas.gd")
 const RepositorScript = preload("res://scripts/repositor.gd")
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
-const POSICAO_JOGADOR = Vector3(0.0, 0.1, 3.5)
+const POSICAO_JOGADOR_INTERIOR: Vector3 = Vector3(4.6, 0.1, 6.2)
 const POSICAO_REPOSITOR: Vector3 = Vector3(1.8, 0.0, 6.8)
 # 4 prateleiras em fileira, à esquerda do caixa, para os clientes não cruzarem o balcão.
 const POSICOES_PRATELEIRAS = [
@@ -60,6 +60,10 @@ const CALCADA_COMPRIMENTO: float = 56.0
 const CALCADA_Z_INICIO: float = 9.9
 const CALCADA_Z_FIM: float = 15.2
 const RUA_LARGURA: float = 6.6
+## Calçada do outro lado da rua, onde o jogador nasce em um novo jogo.
+const CALCADA_OPOSTA_Z_INICIO: float = CALCADA_Z_FIM + RUA_LARGURA
+const CALCADA_OPOSTA_Z_FIM: float = CALCADA_OPOSTA_Z_INICIO + (CALCADA_Z_FIM - CALCADA_Z_INICIO)
+const CALCADA_OPOSTA_Z_CENTRO: float = (CALCADA_OPOSTA_Z_INICIO + CALCADA_OPOSTA_Z_FIM) * 0.5
 const RUA_Z_FAIXA_CAMINHAO: float = 17.15
 const ZONA_DESCARGA_CENTRO: Vector3 = Vector3(-2.5, 0.0, 12.7)
 const ZONA_DESCARGA_COLUNAS: int = 4
@@ -133,7 +137,7 @@ func _ready() -> void:
 	_game_manager.bloqueio_solicitado.connect(_ao_solicitar_bloqueio)
 	_game_manager.expediente_finalizado.connect(_ao_encerrar_expediente)
 	_game_manager.dia_iniciado.connect(_ao_iniciar_dia)
-	if bool(_game_manager.expediente_aberto):
+	if _pode_spawnar_clientes():
 		_spawnar_cliente()
 
 
@@ -208,6 +212,14 @@ func _criar_area_externa() -> void:
 		Vector3(0.0, -0.25, centro_z_rua),
 		COR_ASFALTO,
 		TexturasProcedurais.material_asfalto()
+	)
+
+	_criar_parede(
+		"CalcadaOposta",
+		Vector3(CALCADA_COMPRIMENTO, 0.4, largura_calcada),
+		Vector3(0.0, -0.2, CALCADA_OPOSTA_Z_CENTRO),
+		COR_CALCADA_EXTERNA,
+		TexturasProcedurais.material_calcada()
 	)
 
 	# Faixa central tracejada amarela da rua.
@@ -550,10 +562,20 @@ func _criar_label_placa(nome: String, posicao: Vector3, rotacao_y_graus: float, 
 	add_child(placa)
 
 
-func _criar_jogador():
-	var jogador = PlayerScript.new()
+func _criar_jogador() -> CharacterBody3D:
+	var jogador: CharacterBody3D = PlayerScript.new()
 	jogador.name = "Jogador"
-	jogador.position = POSICAO_JOGADOR
+	var save_carregado: bool = bool(_game_manager.get("save_carregado"))
+	var loja_aberta: bool = bool(_game_manager.get("loja_aberta"))
+	if save_carregado and loja_aberta:
+		# Save em andamento: nasce dentro da loja, perto do caixa.
+		jogador.position = POSICAO_JOGADOR_INTERIOR
+	else:
+		# Novo jogo: nasce na calçada oposta, olhando para a porta e a fachada.
+		var x_porta: float = (X_PORTA_MIN + X_PORTA_MAX) * 0.5
+		jogador.position = Vector3(x_porta, 0.1, CALCADA_OPOSTA_Z_CENTRO)
+	# Câmera padrão olha para -Z, ou seja, da calçada oposta em direção à loja.
+	jogador.rotation_degrees = Vector3.ZERO
 	add_child(jogador)
 	return jogador
 
@@ -722,8 +744,22 @@ func _obter_intervalo_clientes() -> float:
 	return INTERVALO_CLIENTE_ESTAVEL
 
 
+func _pode_spawnar_clientes() -> bool:
+	if _game_manager == null or not is_instance_valid(_game_manager):
+		return false
+	var aberta_variant: Variant = _game_manager.get("loja_aberta")
+	if typeof(aberta_variant) != TYPE_BOOL or not bool(aberta_variant):
+		return false
+	var encerrado_variant: Variant = _game_manager.get("expediente_encerrado")
+	if typeof(encerrado_variant) == TYPE_BOOL and bool(encerrado_variant):
+		return false
+	return true
+
+
 func _spawnar_cliente() -> void:
 	if _game_manager == null or not bool(_game_manager.expediente_aberto):
+		return
+	if not _pode_spawnar_clientes():
 		return
 	if get_tree().get_nodes_in_group("clientes").size() >= MAX_CLIENTES:
 		return
@@ -918,6 +954,15 @@ func _ao_atualizar_tempo(texto: String, fechado: bool) -> void:
 	if encerrado:
 		_label_tempo.text = "22:00 (Fechado) — Pressione [N] ou use o PC para Encerrar o Dia"
 		_label_tempo.add_theme_color_override("font_color", Color(1.0, 0.72, 0.25))
+		return
+	var aberta: bool = true
+	if _game_manager != null and is_instance_valid(_game_manager):
+		var aberta_variant: Variant = _game_manager.get("loja_aberta")
+		if typeof(aberta_variant) == TYPE_BOOL:
+			aberta = bool(aberta_variant)
+	if not aberta:
+		_label_tempo.text = texto
+		_label_tempo.add_theme_color_override("font_color", Color(1.0, 0.86, 0.35))
 		return
 	_label_tempo.text = texto
 	if fechado:

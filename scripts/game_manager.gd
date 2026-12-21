@@ -13,6 +13,7 @@ const HORA_FECHAMENTO: float = 22.0
 ## 0.03 hora do jogo por segundo real: 14 horas de expediente duram ~467 segundos (~7min47s).
 const HORAS_POR_SEGUNDO: float = 0.03
 const TEMPO_AVISO: float = 4.0
+const TEXTO_PREPARACAO: String = "08:00 (Preparação) — Abasteça uma prateleira para abrir a loja!"
 const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
 const DINHEIRO_INICIAL: float = 400.0
@@ -34,6 +35,8 @@ var dia_atual: int = 1
 var hora_atual: float = 8.0
 var expediente_aberto: bool = true
 var expediente_encerrado: bool = false
+## A loja só abre (e o relógio/expediente começam) após o primeiro produto abastecido.
+var loja_aberta: bool = false
 
 # Estatísticas do dia atual.
 var receita_dia: float = 0.0
@@ -84,7 +87,7 @@ func _process(delta: float) -> void:
 	if _resumo_aberto:
 		return
 
-	if expediente_aberto:
+	if expediente_aberto and loja_aberta:
 		hora_atual = minf(hora_atual + delta * HORAS_POR_SEGUNDO, HORA_FECHAMENTO)
 		if hora_atual >= HORA_FECHAMENTO:
 			hora_atual = HORA_FECHAMENTO
@@ -150,10 +153,21 @@ func obter_hora_formatada() -> String:
 
 
 func obter_texto_tempo() -> String:
+	if not loja_aberta:
+		return TEXTO_PREPARACAO
 	var texto: String = "Dia %d | Hora %s" % [dia_atual, obter_hora_formatada()]
 	if not expediente_aberto:
 		texto += " (Fechado)"
 	return texto
+
+
+## Abre a loja ao abastecer o primeiro produto; o relógio então começa a correr.
+func abrir_loja() -> void:
+	if loja_aberta:
+		return
+	loja_aberta = true
+	_mostrar_aviso("Loja Aberta! Bom trabalho!")
+	_emitir_tempo(true)
 
 
 func solicitar_fechamento_dia() -> void:
@@ -186,6 +200,7 @@ func iniciar_proximo_dia() -> void:
 	_fim_do_dia_processado = false
 	_tempo_autosave = 0.0
 	_recalcular_custo_fixo()
+	loja_aberta = _ha_estoque_em_moveis()
 
 	if is_inside_tree():
 		var caminhao: Node = get_tree().get_first_node_in_group("caminhao_entrega")
@@ -241,6 +256,7 @@ func salvar_jogo() -> bool:
 		"dia_atual": dia_atual,
 		"hora_atual": hora_atual,
 		"expediente_encerrado": expediente_encerrado,
+		"loja_aberta": loja_aberta,
 		"receita_dia": receita_dia,
 		"gastos_dia": gastos_dia,
 		"clientes_atendidos_dia": clientes_atendidos_dia,
@@ -321,6 +337,15 @@ func carregar_jogo() -> bool:
 		for item in (estoque_geladeiras_bruto as Array):
 			if typeof(item) == TYPE_DICTIONARY:
 				estoques_geladeiras_salvos.append(_interpretar_item_estoque(item as Dictionary))
+
+	if dados.has("loja_aberta"):
+		loja_aberta = bool(dados.get("loja_aberta", false))
+	else:
+		# Compatibilidade com saves antigos: se já havia itens ou dia > 1, a loja já operava.
+		loja_aberta = dia_atual > 1 or _estoques_salvos_tem_itens()
+	if not loja_aberta:
+		hora_atual = HORA_INICIO
+		expediente_encerrado = false
 
 	operador_contratado = bool(dados.get("operador_contratado", false))
 	repositor_contratado = bool(dados.get("repositor_contratado", false))
@@ -405,6 +430,7 @@ func reiniciar_save() -> void:
 	dinheiro = DINHEIRO_INICIAL
 	dia_atual = 1
 	hora_atual = HORA_INICIO
+	loja_aberta = false
 	receita_dia = 0.0
 	gastos_dia = 0.0
 	clientes_atendidos_dia = 0
@@ -426,6 +452,45 @@ func reiniciar_save() -> void:
 	if _canvas_aviso != null:
 		_canvas_aviso.visible = false
 	_ultimo_tempo_emitido = ""
+
+
+func _ha_estoque_em_moveis() -> bool:
+	if not is_inside_tree():
+		return false
+	for prateleira in get_tree().get_nodes_in_group("prateleira"):
+		if prateleira.has_method("tem_estoque") and bool(prateleira.call("tem_estoque")):
+			return true
+	for geladeira in get_tree().get_nodes_in_group("geladeira"):
+		if geladeira.has_method("tem_estoque") and bool(geladeira.call("tem_estoque")):
+			return true
+	return false
+
+
+func _estoques_salvos_tem_itens() -> bool:
+	for entrada_variant in estoques_salvos:
+		if typeof(entrada_variant) != TYPE_DICTIONARY:
+			continue
+		if _entrada_estoque_tem_itens(entrada_variant as Dictionary):
+			return true
+	for entrada_geladeira_variant in estoques_geladeiras_salvos:
+		if typeof(entrada_geladeira_variant) != TYPE_DICTIONARY:
+			continue
+		if _entrada_estoque_tem_itens(entrada_geladeira_variant as Dictionary):
+			return true
+	return false
+
+
+func _entrada_estoque_tem_itens(entrada: Dictionary) -> bool:
+	var niveis_brutos: Variant = entrada.get("niveis", null)
+	if typeof(niveis_brutos) == TYPE_ARRAY:
+		for nivel_variant in (niveis_brutos as Array):
+			if typeof(nivel_variant) != TYPE_DICTIONARY:
+				continue
+			var nivel: Dictionary = nivel_variant as Dictionary
+			if int(nivel.get("quantidade_atual", 0)) > 0 and not str(nivel.get("produto_aceito", "")).is_empty():
+				return true
+		return false
+	return int(entrada.get("quantidade", 0)) > 0 and not str(entrada.get("produto", "")).is_empty()
 
 
 func _nao_ha_clientes_na_loja() -> bool:

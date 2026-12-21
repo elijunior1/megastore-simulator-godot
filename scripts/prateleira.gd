@@ -416,7 +416,19 @@ func adicionar_produto_no_nivel(indice_nivel: int, nome: String, categoria_caixa
 	nivel["quantidade_atual"] = int(nivel["quantidade_atual"]) + 1
 	_atualizar_produtos_nivel(indice_nivel)
 	_atualizar_label()
+	_abrir_loja_se_preparacao()
 	return true
+
+
+func _abrir_loja_se_preparacao() -> void:
+	if not is_inside_tree():
+		return
+	var gm: Node = get_tree().get_first_node_in_group("game_manager")
+	if gm == null or not gm.has_method("abrir_loja"):
+		return
+	var aberta_variant: Variant = gm.get("loja_aberta")
+	if typeof(aberta_variant) == TYPE_BOOL and not bool(aberta_variant):
+		gm.call("abrir_loja")
 
 
 func pode_adicionar_no_nivel(indice_nivel: int, nome: String, categoria_caixa: String) -> bool:
