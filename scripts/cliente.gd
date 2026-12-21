@@ -25,16 +25,26 @@ const ITENS_POR_CAMADA_CESTA: int = 4
 const ESPACAMENTO_ITENS_CESTA: float = 0.078
 const ALTURA_CAMADA_CESTA: float = 0.055
 
-# Faixas oficiais de reação/demanda por produto (promoção, mercado e teto).
-const FAIXAS_PRECO: Dictionary = {
-	"Arroz 1kg": {"promo": 4.0, "mercado": 4.5, "teto": 5.0},
-	"Feijão 1kg": {"promo": 5.75, "mercado": 6.5, "teto": 7.25},
-	"Café 500g": {"promo": 30.0, "mercado": 33.0, "teto": 36.0},
-	"Óleo 900ml": {"promo": 10.25, "mercado": 11.5, "teto": 12.75},
-	"Leite 1L": {"promo": 8.0, "mercado": 9.0, "teto": 10.0},
-	"Refrigerante 2L": {"promo": 8.5, "mercado": 9.5, "teto": 10.5},
+## Preços de mercado oficiais de cada produto (referência do impacto nas vendas).
+const PRECOS_MERCADO: Dictionary = {
+	"Arroz 1kg": 12.0,
+	"Feijão 1kg": 16.0,
+	"Café 500g": 75.0,
+	"Óleo 900ml": 28.0,
+	"Leite 1L": 22.0,
+	"Refrigerante 2L": 22.0,
 }
+## Impacto nas vendas: cada 2% de desconto vira +1% (até +50%);
+## acima de +20% do preço de mercado o impacto zera (-100%).
+const IMPACTO_MINIMO: int = -100
+const IMPACTO_MAXIMO: int = 50
+const LIMITE_EXCESSO_MERCADO: float = 20.0
+const FAIXA_EXCESSO_PROPORCIONAL: float = 15.0
 const CHANCE_COMPRA_MEIO_CARO: float = 0.30
+const CHANCE_BASE_ABAIXO_MERCADO: float = 0.60
+const GANHO_CHANCE_POR_IMPACTO: float = 0.008
+const CHANCE_MAXIMA_ABAIXO_MERCADO: float = 0.98
+const LIMIAR_IMPACTO_PROMOCAO: int = 10
 const QUANTIDADE_MINIMA_PRECO_BOM: int = 1
 const QUANTIDADE_MAXIMA_PRECO_BOM: int = 2
 const QUANTIDADE_MINIMA_PROMOCAO: int = 2
@@ -341,7 +351,7 @@ func _processar_chegada_prateleira() -> void:
 	if espaco_cesta <= 0 or espaco_item <= 0:
 		_procurar_outro_produto_ou_caixa()
 		return
-	if _tem_faixa_preco(nome_produto):
+	if _tem_preco_mercado(nome_produto):
 		_processar_compra_com_reacao(movel, indice_nivel, nome_produto, preco_produto)
 		return
 	var quantidade_desejada: int = randi_range(1, LIMITE_POR_PRODUTO)
@@ -474,7 +484,7 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 		if _quantidade_produto_na_cesta(nome_produto) >= LIMITE_POR_PRODUTO:
 			_tratar_falha_compra_padrao()
 			return
-		if _tem_faixa_preco(nome_produto):
+		if _tem_preco_mercado(nome_produto):
 			_processar_reacao_sem_nivel(movel, nome_produto, preco_produto)
 			return
 		_registrar_item(nome_produto, preco_produto)
@@ -483,38 +493,62 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 		_tratar_falha_compra_padrao()
 
 
-func _obter_faixa_preco(nome_produto: String) -> Dictionary:
-	var faixa_variant: Variant = FAIXAS_PRECO.get(nome_produto, null)
-	if typeof(faixa_variant) == TYPE_DICTIONARY:
-		return faixa_variant as Dictionary
-	return {}
+func _obter_preco_mercado(nome_produto: String) -> float:
+	var mercado_variant: Variant = PRECOS_MERCADO.get(nome_produto, null)
+	if typeof(mercado_variant) == TYPE_FLOAT or typeof(mercado_variant) == TYPE_INT:
+		return float(mercado_variant)
+	return 0.0
 
 
-func _tem_faixa_preco(nome_produto: String) -> bool:
-	return not _obter_faixa_preco(nome_produto).is_empty()
+func _tem_preco_mercado(nome_produto: String) -> bool:
+	return _obter_preco_mercado(nome_produto) > 0.0
 
 
-## Mecânica de reação/demanda para qualquer produto com faixa de preço configurada.
+## Impacto percentual nas vendas comparado ao preço de mercado:
+## desconto de ~2% = +1% (até +50%); acima do mercado o impacto é negativo
+## e zera (-100%) quando o preço passa de +20% do valor de mercado.
+func calcular_impacto_vendas(preco_atual: float, preco_mercado: float) -> int:
+	if preco_mercado <= 0.0:
+		return 0
+	if is_equal_approx(preco_atual, preco_mercado):
+		return 0
+	if preco_atual < preco_mercado:
+		var desconto_pct: float = ((preco_mercado - preco_atual) / preco_mercado) * 100.0
+		var impacto_positivo: int = int(round(desconto_pct / 2.0))
+		return clampi(maxi(impacto_positivo, 1), 1, IMPACTO_MAXIMO)
+	var excesso_pct: float = ((preco_atual - preco_mercado) / preco_mercado) * 100.0
+	if excesso_pct > LIMITE_EXCESSO_MERCADO:
+		return IMPACTO_MINIMO
+	var impacto_negativo: int = 0
+	if excesso_pct <= FAIXA_EXCESSO_PROPORCIONAL:
+		impacto_negativo = int(round(excesso_pct * 2.0))
+	else:
+		var fator: float = (excesso_pct - FAIXA_EXCESSO_PROPORCIONAL) / (LIMITE_EXCESSO_MERCADO - FAIXA_EXCESSO_PROPORCIONAL)
+		impacto_negativo = int(round(lerpf(30.0, 100.0, clampf(fator, 0.0, 1.0))))
+	impacto_negativo = maxi(impacto_negativo, 1)
+	return -clampi(impacto_negativo, 1, 100)
+
+
+## Mecânica de reação/demanda baseada no impacto nas vendas em relação ao mercado.
 func _processar_compra_com_reacao(movel: Variant, indice_nivel: int, nome_produto: String, preco: float) -> void:
 	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
 	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
 	if espaco_cesta <= 0 or espaco_item <= 0:
 		_procurar_outro_produto_ou_caixa()
 		return
-	var faixa: Dictionary = _obter_faixa_preco(nome_produto)
-	if faixa.is_empty():
+	var preco_mercado: float = _obter_preco_mercado(nome_produto)
+	if preco_mercado <= 0.0:
 		_processar_compra_padrao(movel, indice_nivel, nome_produto)
 		return
-	var promo: float = float(faixa.get("promo", 0.0))
-	var mercado: float = float(faixa.get("mercado", 0.0))
-	var teto: float = float(faixa.get("teto", mercado))
-	if preco > teto:
+	var impacto: int = calcular_impacto_vendas(preco, preco_mercado)
+	if impacto <= IMPACTO_MINIMO:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
 		return
-	if preco > mercado:
+	if impacto < 0:
 		_mostrar_reacao(REACAO_MEIO_CARO, COR_REACAO_MEIO_CARO)
-		if randf() >= CHANCE_COMPRA_MEIO_CARO:
+		var chance_caro: float = CHANCE_COMPRA_MEIO_CARO * clampf(1.0 + float(impacto) / 100.0, 0.05, 1.0)
+		if randf() >= chance_caro:
 			_rejeitar_compra_e_seguir(movel)
 			return
 		var pegos_meio_caro: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, 1)
@@ -523,7 +557,7 @@ func _processar_compra_com_reacao(movel: Variant, indice_nivel: int, nome_produt
 		else:
 			_rejeitar_compra_e_seguir(movel)
 		return
-	if preco >= promo:
+	if impacto == 0:
 		_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
 		var quantidade_bom: int = randi_range(QUANTIDADE_MINIMA_PRECO_BOM, QUANTIDADE_MAXIMA_PRECO_BOM)
 		var pegos_bom: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_bom)
@@ -532,7 +566,18 @@ func _processar_compra_com_reacao(movel: Variant, indice_nivel: int, nome_produt
 		else:
 			_rejeitar_compra_e_seguir(movel)
 		return
-	_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
+	var chance_promocao: float = clampf(
+		CHANCE_BASE_ABAIXO_MERCADO + GANHO_CHANCE_POR_IMPACTO * float(impacto),
+		CHANCE_BASE_ABAIXO_MERCADO,
+		CHANCE_MAXIMA_ABAIXO_MERCADO
+	)
+	if randf() >= chance_promocao:
+		_rejeitar_compra_e_seguir(movel)
+		return
+	if impacto >= LIMIAR_IMPACTO_PROMOCAO:
+		_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
+	else:
+		_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
 	var quantidade_promocao: int = randi_range(QUANTIDADE_MINIMA_PROMOCAO, QUANTIDADE_MAXIMA_PROMOCAO)
 	var pegos_promocao: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_promocao)
 	if pegos_promocao > 0:
@@ -551,33 +596,55 @@ func _processar_compra_padrao(movel: Variant, indice_nivel: int, nome_produto: S
 
 
 func _processar_reacao_sem_nivel(movel: Variant, nome_produto: String, preco: float) -> void:
-	# Fallback para móveis sem consulta de nível: decide pela faixa do preço retornado.
+	# Fallback para móveis sem consulta de nível: decide pelo impacto do preço retornado.
 	var espaco_cesta: int = CAPACIDADE_MAXIMA_CESTA - itens_cesta.size()
 	var espaco_item: int = LIMITE_POR_PRODUTO - _quantidade_produto_na_cesta(nome_produto)
 	if espaco_cesta <= 0 or espaco_item <= 0:
 		_procurar_outro_produto_ou_caixa()
 		return
-	var faixa: Dictionary = _obter_faixa_preco(nome_produto)
-	var promo: float = float(faixa.get("promo", 0.0))
-	var mercado: float = float(faixa.get("mercado", 0.0))
-	var teto: float = float(faixa.get("teto", mercado))
-	if preco > teto:
+	var preco_mercado: float = _obter_preco_mercado(nome_produto)
+	if preco_mercado <= 0.0:
+		_processar_compra_padrao_sem_nivel(movel, nome_produto, preco)
+		return
+	var impacto: int = calcular_impacto_vendas(preco, preco_mercado)
+	if impacto <= IMPACTO_MINIMO:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
 		return
 	var quantidade_desejada: int = 0
-	if preco > mercado:
+	if impacto < 0:
 		_mostrar_reacao(REACAO_MEIO_CARO, COR_REACAO_MEIO_CARO)
-		if randf() >= CHANCE_COMPRA_MEIO_CARO:
+		var chance_caro: float = CHANCE_COMPRA_MEIO_CARO * clampf(1.0 + float(impacto) / 100.0, 0.05, 1.0)
+		if randf() >= chance_caro:
 			_rejeitar_compra_e_seguir(movel)
 			return
 		quantidade_desejada = 1
-	elif preco >= promo:
+	elif impacto == 0:
 		_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
 		quantidade_desejada = randi_range(QUANTIDADE_MINIMA_PRECO_BOM, QUANTIDADE_MAXIMA_PRECO_BOM)
 	else:
-		_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
+		var chance_promocao: float = clampf(
+			CHANCE_BASE_ABAIXO_MERCADO + GANHO_CHANCE_POR_IMPACTO * float(impacto),
+			CHANCE_BASE_ABAIXO_MERCADO,
+			CHANCE_MAXIMA_ABAIXO_MERCADO
+		)
+		if randf() >= chance_promocao:
+			_rejeitar_compra_e_seguir(movel)
+			return
+		if impacto >= LIMIAR_IMPACTO_PROMOCAO:
+			_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
+		else:
+			_mostrar_reacao(REACAO_PRECO_BOM, COR_REACAO_PRECO_BOM)
 		quantidade_desejada = randi_range(QUANTIDADE_MINIMA_PROMOCAO, QUANTIDADE_MAXIMA_PROMOCAO)
+	var pegos: int = _registrar_unidades_sem_nivel(nome_produto, preco, quantidade_desejada)
+	if pegos > 0:
+		_continuar_apos_compra_padrao()
+	else:
+		_rejeitar_compra_e_seguir(movel)
+
+
+func _processar_compra_padrao_sem_nivel(movel: Variant, nome_produto: String, preco: float) -> void:
+	var quantidade_desejada: int = randi_range(1, LIMITE_POR_PRODUTO)
 	var pegos: int = _registrar_unidades_sem_nivel(nome_produto, preco, quantidade_desejada)
 	if pegos > 0:
 		_continuar_apos_compra_padrao()

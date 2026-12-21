@@ -5,66 +5,54 @@ extends StaticBody3D
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
 const PrateleiraScript = preload("res://scripts/prateleira.gd")
 
-## Tabela oficial de atacado: custo do fardo, unidades por fardo, preço de
-## mercado/sugerido e limites de elasticidade (promoção, água e teto).
+## Tabela oficial de atacado: custo do fardo, unidades por fardo e preço de
+## mercado (referência para o impacto nas vendas).
 const CATALOGO: Array[Dictionary] = [
 	{
 		"nome": "Arroz 1kg",
 		"custo": 100.0,
-		"preco": 4.5,
-		"mercado": 4.5,
-		"promo": 4.0,
-		"teto": 5.0,
+		"preco": 12.0,
+		"mercado": 12.0,
 		"unidades": 30,
 		"categoria": "secos",
 	},
 	{
 		"nome": "Feijão 1kg",
 		"custo": 48.0,
-		"preco": 6.5,
-		"mercado": 6.5,
-		"promo": 5.75,
-		"teto": 7.25,
+		"preco": 16.0,
+		"mercado": 16.0,
 		"unidades": 10,
 		"categoria": "secos",
 	},
 	{
 		"nome": "Café 500g",
 		"custo": 520.0,
-		"preco": 33.0,
-		"mercado": 33.0,
-		"promo": 30.0,
-		"teto": 36.0,
+		"preco": 75.0,
+		"mercado": 75.0,
 		"unidades": 20,
 		"categoria": "secos",
 	},
 	{
 		"nome": "Óleo 900ml",
 		"custo": 182.0,
-		"preco": 11.5,
-		"mercado": 11.5,
-		"promo": 10.25,
-		"teto": 12.75,
+		"preco": 28.0,
+		"mercado": 28.0,
 		"unidades": 20,
 		"categoria": "secos",
 	},
 	{
 		"nome": "Leite 1L",
 		"custo": 85.0,
-		"preco": 9.0,
-		"mercado": 9.0,
-		"promo": 8.0,
-		"teto": 10.0,
+		"preco": 22.0,
+		"mercado": 22.0,
 		"unidades": 12,
 		"categoria": "frios",
 	},
 	{
 		"nome": "Refrigerante 2L",
 		"custo": 42.0,
-		"preco": 9.5,
-		"mercado": 9.5,
-		"promo": 8.5,
-		"teto": 10.5,
+		"preco": 22.0,
+		"mercado": 22.0,
 		"unidades": 6,
 		"categoria": "frios",
 	},
@@ -74,6 +62,18 @@ const PASSO_PRECO: float = 0.25
 const PRECO_MINIMO: float = 1.0
 const PRECO_MAXIMO: float = 999.0
 const PRECO_PADRAO_FALLBACK: float = 15.0
+## Impacto nas vendas: cada 2% de desconto vira +1% (até +50%).
+## Acima do mercado: até +15% gera impacto proporcional; acima de +20% zera as vendas.
+const IMPACTO_MINIMO: int = -100
+const IMPACTO_MAXIMO: int = 50
+const LIMITE_EXCESSO_MERCADO: float = 20.0
+const FAIXA_EXCESSO_PROPORCIONAL: float = 15.0
+const COR_LUCRO_POSITIVO: Color = Color(0.42, 0.95, 0.50)
+const COR_LUCRO_NEGATIVO: Color = Color(1.0, 0.38, 0.38)
+const COR_IMPACTO_POSITIVO: Color = Color(0.42, 0.95, 0.50)
+const COR_IMPACTO_NEUTRO: Color = Color(1.0, 1.0, 1.0)
+const COR_IMPACTO_NEGATIVO: Color = Color(1.0, 0.82, 0.25)
+const COR_IMPACTO_PROIBITIVO: Color = Color(1.0, 0.38, 0.38)
 const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
 const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
 const SLOTS_ENTREGA = 16
@@ -114,6 +114,9 @@ var _jogador = null
 var _game_manager = null
 var _precos: Dictionary = {}
 var _labels_preco: Dictionary = {}
+var _labels_custo_mercado: Dictionary = {}
+var _labels_lucro: Dictionary = {}
+var _labels_impacto: Dictionary = {}
 var _quantidades_pedido: Dictionary = {}
 var _labels_quantidade: Dictionary = {}
 var _labels_total_pedido: Dictionary = {}
@@ -267,7 +270,7 @@ func _montar_interface() -> void:
 	# Lista rolável de produtos para caber na tela sem sobrecarregar o layout.
 	var rolagem: ScrollContainer = ScrollContainer.new()
 	rolagem.name = "ListaProdutos"
-	rolagem.custom_minimum_size = Vector2(820.0, 170.0)
+	rolagem.custom_minimum_size = Vector2(820.0, 230.0)
 	rolagem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	coluna.add_child(rolagem)
@@ -326,9 +329,8 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	var custo: float = float(produto["custo"])
 	var preco_sugerido: float = float(produto["preco"])
 	var preco_mercado: float = float(produto.get("mercado", preco_sugerido))
-	var preco_promocao: float = float(produto.get("promo", preco_mercado))
-	var preco_teto: float = float(produto.get("teto", preco_mercado))
 	var unidades_embalagem: int = int(produto.get("unidades", UNIDADES_POR_CAIXA))
+	var custo_unitario: float = custo / float(maxi(unidades_embalagem, 1))
 
 	var bloco: VBoxContainer = VBoxContainer.new()
 	bloco.name = "Linha_" + nome
@@ -347,13 +349,27 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	var categoria: String = str(produto.get("categoria", "secos"))
 	var titulo_produto: String = "%s (%d un.) - Fardo: R$ %.2f" % [nome, unidades_embalagem, custo]
 	textos.add_child(_criar_rotulo(titulo_produto, 21, Color(1.0, 1.0, 1.0)))
-	var detalhes: String = "Categoria: %s | Mercado: R$ %.2f | Promoção: < R$ %.2f | Teto: R$ %.2f" % [
-		categoria,
-		preco_mercado,
-		preco_promocao,
-		preco_teto,
-	]
-	textos.add_child(_criar_rotulo(detalhes, 14, Color(0.75, 0.80, 0.88)))
+
+	var label_custo_mercado: Label = _criar_rotulo(
+		"Categoria: %s | Custo un.: R$ %.2f | Mercado: R$ %.2f" % [categoria, custo_unitario, preco_mercado],
+		14,
+		Color(0.75, 0.80, 0.88)
+	)
+	textos.add_child(label_custo_mercado)
+	_labels_custo_mercado[nome] = label_custo_mercado
+
+	var linha_metricas: HBoxContainer = HBoxContainer.new()
+	linha_metricas.name = "Metricas_" + nome
+	linha_metricas.add_theme_constant_override("separation", 18)
+	textos.add_child(linha_metricas)
+
+	var label_lucro: Label = _criar_rotulo("Lucro un.: R$ 0.00", 15, COR_LUCRO_POSITIVO)
+	linha_metricas.add_child(label_lucro)
+	_labels_lucro[nome] = label_lucro
+
+	var label_impacto: Label = _criar_rotulo("Impacto nas vendas: 0%", 15, COR_IMPACTO_NEUTRO)
+	linha_metricas.add_child(label_impacto)
+	_labels_impacto[nome] = label_impacto
 
 	var botao_menos: Button = Button.new()
 	botao_menos.text = "-"
@@ -368,12 +384,6 @@ func _criar_linha_produto(produto: Dictionary) -> VBoxContainer:
 	label_preco.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	linha_topo.add_child(label_preco)
 	_labels_preco[nome] = label_preco
-
-	var label_mercado: Label = _criar_rotulo("Mercado: R$ %.2f" % preco_mercado, 14, Color(0.72, 0.82, 0.95))
-	label_mercado.custom_minimum_size = Vector2(134.0, 0.0)
-	label_mercado.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label_mercado.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	linha_topo.add_child(label_mercado)
 
 	var botao_mais: Button = Button.new()
 	botao_mais.text = "+"
@@ -591,6 +601,67 @@ func obter_preco(nome: String) -> float:
 		if str(produto["nome"]) == nome_normalizado:
 			return float(produto["preco"])
 	return PRECO_PADRAO_FALLBACK
+
+
+func _obter_produto_catalogo(nome: String) -> Dictionary:
+	var nome_normalizado: String = _normalizar_nome_produto(nome)
+	for produto in CATALOGO:
+		if str(produto["nome"]) == nome_normalizado:
+			return produto
+	return {}
+
+
+func _custo_unitario_produto(nome: String) -> float:
+	var produto: Dictionary = _obter_produto_catalogo(nome)
+	if produto.is_empty():
+		return 0.0
+	var unidades: float = float(int(produto.get("unidades", UNIDADES_POR_CAIXA)))
+	if unidades <= 0.0:
+		return 0.0
+	return float(produto.get("custo", 0.0)) / unidades
+
+
+func _preco_mercado_produto(nome: String) -> float:
+	var produto: Dictionary = _obter_produto_catalogo(nome)
+	if produto.is_empty():
+		return PRECO_PADRAO_FALLBACK
+	var preco_sugerido: float = float(produto.get("preco", PRECO_PADRAO_FALLBACK))
+	return float(produto.get("mercado", preco_sugerido))
+
+
+## Impacto percentual nas vendas comparado ao preço de mercado:
+## desconto de ~2% = +1% (até +50%); acima do mercado o impacto é negativo
+## e zera (-100%) quando o preço passa de +20% do valor de mercado.
+func calcular_impacto_vendas(preco_atual: float, preco_mercado: float) -> int:
+	if preco_mercado <= 0.0:
+		return 0
+	if is_equal_approx(preco_atual, preco_mercado):
+		return 0
+	if preco_atual < preco_mercado:
+		var desconto_pct: float = ((preco_mercado - preco_atual) / preco_mercado) * 100.0
+		var impacto_positivo: int = int(round(desconto_pct / 2.0))
+		return clampi(maxi(impacto_positivo, 1), 1, IMPACTO_MAXIMO)
+	var excesso_pct: float = ((preco_atual - preco_mercado) / preco_mercado) * 100.0
+	if excesso_pct > LIMITE_EXCESSO_MERCADO:
+		return IMPACTO_MINIMO
+	var impacto_negativo: int = 0
+	if excesso_pct <= FAIXA_EXCESSO_PROPORCIONAL:
+		impacto_negativo = int(round(excesso_pct * 2.0))
+	else:
+		var fator: float = (excesso_pct - FAIXA_EXCESSO_PROPORCIONAL) / (LIMITE_EXCESSO_MERCADO - FAIXA_EXCESSO_PROPORCIONAL)
+		impacto_negativo = int(round(lerpf(30.0, 100.0, clampf(fator, 0.0, 1.0))))
+	impacto_negativo = maxi(impacto_negativo, 1)
+	return -clampi(impacto_negativo, 1, 100)
+
+
+func _cor_impacto(impacto: int) -> Color:
+	if impacto > 0:
+		return COR_IMPACTO_POSITIVO
+	if impacto == 0:
+		return COR_IMPACTO_NEUTRO
+	if impacto <= IMPACTO_MINIMO:
+		return COR_IMPACTO_PROIBITIVO
+	return COR_IMPACTO_NEGATIVO
 
 
 ## Cópia dos preços atuais para o salvamento local.
@@ -983,10 +1054,45 @@ func _alterar_preco(nome: String, delta: float) -> void:
 
 
 func _atualizar_precos_ui() -> void:
-	for nome in _labels_preco.keys():
-		var label: Label = _labels_preco[nome] as Label
-		if label != null:
-			label.text = "R$ %.2f" % obter_preco(str(nome))
+	for produto in CATALOGO:
+		var nome: String = str(produto["nome"])
+		var preco_atual: float = obter_preco(nome)
+		var custo_unitario: float = _custo_unitario_produto(nome)
+		var preco_mercado: float = _preco_mercado_produto(nome)
+
+		if _labels_preco.has(nome):
+			var label_preco: Label = _labels_preco[nome] as Label
+			if label_preco != null:
+				label_preco.text = "R$ %.2f" % preco_atual
+
+		if _labels_custo_mercado.has(nome):
+			var label_custo_mercado: Label = _labels_custo_mercado[nome] as Label
+			if label_custo_mercado != null:
+				label_custo_mercado.text = "Categoria: %s | Custo un.: R$ %.2f | Mercado: R$ %.2f" % [
+					_categoria_do_produto(nome),
+					custo_unitario,
+					preco_mercado,
+				]
+
+		var lucro_unitario: float = preco_atual - custo_unitario
+		if _labels_lucro.has(nome):
+			var label_lucro: Label = _labels_lucro[nome] as Label
+			if label_lucro != null:
+				if lucro_unitario < -0.004:
+					label_lucro.text = "Lucro un.: -R$ %.2f" % absf(lucro_unitario)
+					label_lucro.add_theme_color_override("font_color", COR_LUCRO_NEGATIVO)
+				else:
+					label_lucro.text = "Lucro un.: R$ %.2f" % lucro_unitario
+					var cor_lucro: Color = COR_LUCRO_POSITIVO if lucro_unitario > 0.004 else COR_IMPACTO_NEUTRO
+					label_lucro.add_theme_color_override("font_color", cor_lucro)
+
+		var impacto: int = calcular_impacto_vendas(preco_atual, preco_mercado)
+		if _labels_impacto.has(nome):
+			var label_impacto: Label = _labels_impacto[nome] as Label
+			if label_impacto != null:
+				var sinal: String = "+" if impacto > 0 else ""
+				label_impacto.text = "Impacto nas vendas: %s%d%%" % [sinal, impacto]
+				label_impacto.add_theme_color_override("font_color", _cor_impacto(impacto))
 
 
 func _atualizar_saldo() -> void:

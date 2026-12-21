@@ -50,11 +50,10 @@ const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 const PRODUTO_FARDO_INICIAL: String = "Feijão 1kg"
 const UNIDADES_FARDO_INICIAL: int = 10
 const ALTURA_FARDO_INICIAL: float = 0.17
-## Ritmo de chegada dos clientes por dia: começa espaçado e estabiliza no Dia 4.
-const INTERVALO_CLIENTE_DIA1: float = 15.0
-const INTERVALO_CLIENTE_DIA2: float = 12.0
-const INTERVALO_CLIENTE_DIA3: float = 9.5
-const INTERVALO_CLIENTE_ESTAVEL: float = 7.5
+## Ritmo de chegada dos clientes por dia: começa calmo e estabiliza a partir do Dia 3.
+const INTERVALO_CLIENTE_DIA1: float = 18.0
+const INTERVALO_CLIENTE_DIA2: float = 14.0
+const INTERVALO_CLIENTE_ESTAVEL: float = 10.0
 const MAX_CLIENTES = 6
 
 const CALCADA_COMPRIMENTO: float = 56.0
@@ -567,12 +566,6 @@ func _criar_prateleiras() -> void:
 		prateleira.position = POSICOES_PRATELEIRAS[i]
 		add_child(prateleira)
 
-		# A segunda prateleira já vem com alguns produtos para demonstrar
-		# a geração dos cubos coloridos conforme a quantidade aumenta.
-		if not tem_save and i == 1:
-			for _unidade in range(4):
-				prateleira.adicionar_produto("Arroz 1kg")
-
 	# Recria as prateleiras compradas no corredor de expansão.
 	if tem_save:
 		var quantidade_expansao: int = clampi(int(_game_manager.prateleiras_compradas_salvas), 0, POSICOES_EXPANSAO_PRATELEIRAS.size())
@@ -714,8 +707,8 @@ func _criar_timer_clientes() -> void:
 		_timer_clientes.start()
 
 
-## Intervalo entre clientes conforme o dia: 15s no Dia 1, 12s no Dia 2,
-## 9.5s no Dia 3 e 7.5s a partir do Dia 4.
+## Intervalo entre clientes conforme o dia: 18s no Dia 1, 14s no Dia 2
+## e 10s a partir do Dia 3.
 func _obter_intervalo_clientes() -> float:
 	var dia: int = 1
 	if _game_manager != null and is_instance_valid(_game_manager):
@@ -726,8 +719,6 @@ func _obter_intervalo_clientes() -> float:
 		return INTERVALO_CLIENTE_DIA1
 	if dia == 2:
 		return INTERVALO_CLIENTE_DIA2
-	if dia == 3:
-		return INTERVALO_CLIENTE_DIA3
 	return INTERVALO_CLIENTE_ESTAVEL
 
 

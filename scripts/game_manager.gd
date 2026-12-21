@@ -10,17 +10,17 @@ signal bloqueio_solicitado(bloqueado: bool)
 
 const HORA_INICIO: float = 8.0
 const HORA_FECHAMENTO: float = 22.0
-## 0.06 hora do jogo por segundo real: 14 horas de expediente duram ~233 segundos (~3min53s).
-const HORAS_POR_SEGUNDO: float = 0.06
+## 0.03 hora do jogo por segundo real: 14 horas de expediente duram ~467 segundos (~7min47s).
+const HORAS_POR_SEGUNDO: float = 0.03
 const TEMPO_AVISO: float = 4.0
 const CAMINHO_SAVE: String = "user://savegame.json"
 const INTERVALO_AUTOSAVE: float = 5.0
-const DINHEIRO_INICIAL: float = 150.0
+const DINHEIRO_INICIAL: float = 400.0
 const MAX_PRATELEIRAS_TOTAL: int = 8
 const MAX_GELADEIRAS_TOTAL: int = 3
-const CUSTO_FIXO_BASE_DIA1: float = 15.0
-const CUSTO_FIXO_BASE_DIA2: float = 25.0
-const CUSTO_FIXO_BASE: float = 35.0
+const CUSTO_FIXO_BASE_DIA1: float = 20.0
+const CUSTO_FIXO_BASE_DIA2: float = 30.0
+const CUSTO_FIXO_BASE: float = 40.0
 const CUSTO_FIXO_OPERADOR: float = 60.0
 const CUSTO_FIXO_REPOSITOR: float = 50.0
 const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
