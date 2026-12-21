@@ -1,8 +1,9 @@
-extends CharacterBody3D
+﻿extends CharacterBody3D
 ## Cliente simples: pega produtos em prateleiras com estoque até encher a cesta,
 ## reage ao preço do Arroz 1kg, vai até o caixa, espera ser atendido e sai da loja.
 
-const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
+const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
 
 enum Estado { PEGANDO_CESTINHA, INDO_PRATELEIRA, INDO_CAIXA, AGUARDANDO_CAIXA, SEM_ESTOQUE, DEVOLVENDO_CESTINHA, SAINDO }
 
@@ -29,21 +30,6 @@ const ITENS_POR_CAMADA_CESTA: int = 4
 const ESPACAMENTO_ITENS_CESTA: float = 0.078
 const ALTURA_CAMADA_CESTA: float = 0.055
 
-## Preços de mercado oficiais de cada produto (referência do impacto nas vendas).
-const PRECOS_MERCADO: Dictionary = {
-	"Arroz 1kg": 12.0,
-	"Feijão 1kg": 16.0,
-	"Café 500g": 75.0,
-	"Óleo 900ml": 28.0,
-	"Leite 1L": 22.0,
-	"Refrigerante 2L": 22.0,
-}
-## Impacto nas vendas: cada 2% de desconto vira +1% (até +50%);
-## acima de +20% do preço de mercado o impacto zera (-100%).
-const IMPACTO_MINIMO: int = -100
-const IMPACTO_MAXIMO: int = 50
-const LIMITE_EXCESSO_MERCADO: float = 20.0
-const FAIXA_EXCESSO_PROPORCIONAL: float = 15.0
 const CHANCE_COMPRA_MEIO_CARO: float = 0.30
 const CHANCE_BASE_ABAIXO_MERCADO: float = 0.60
 const GANHO_CHANCE_POR_IMPACTO: float = 0.008
@@ -507,10 +493,7 @@ func _comprar_fallback_sem_nivel(movel: Variant) -> void:
 
 
 func _obter_preco_mercado(nome_produto: String) -> float:
-	var mercado_variant: Variant = PRECOS_MERCADO.get(nome_produto, null)
-	if typeof(mercado_variant) == TYPE_FLOAT or typeof(mercado_variant) == TYPE_INT:
-		return float(mercado_variant)
-	return 0.0
+	return CatalogoProdutos.obter_preco_mercado(CatalogoProdutos.normalizar_nome(nome_produto))
 
 
 func _tem_preco_mercado(nome_produto: String) -> bool:
@@ -521,25 +504,7 @@ func _tem_preco_mercado(nome_produto: String) -> bool:
 ## desconto de ~2% = +1% (até +50%); acima do mercado o impacto é negativo
 ## e zera (-100%) quando o preço passa de +20% do valor de mercado.
 func calcular_impacto_vendas(preco_atual: float, preco_mercado: float) -> int:
-	if preco_mercado <= 0.0:
-		return 0
-	if is_equal_approx(preco_atual, preco_mercado):
-		return 0
-	if preco_atual < preco_mercado:
-		var desconto_pct: float = ((preco_mercado - preco_atual) / preco_mercado) * 100.0
-		var impacto_positivo: int = int(round(desconto_pct / 2.0))
-		return clampi(maxi(impacto_positivo, 1), 1, IMPACTO_MAXIMO)
-	var excesso_pct: float = ((preco_atual - preco_mercado) / preco_mercado) * 100.0
-	if excesso_pct > LIMITE_EXCESSO_MERCADO:
-		return IMPACTO_MINIMO
-	var impacto_negativo: int = 0
-	if excesso_pct <= FAIXA_EXCESSO_PROPORCIONAL:
-		impacto_negativo = int(round(excesso_pct * 2.0))
-	else:
-		var fator: float = (excesso_pct - FAIXA_EXCESSO_PROPORCIONAL) / (LIMITE_EXCESSO_MERCADO - FAIXA_EXCESSO_PROPORCIONAL)
-		impacto_negativo = int(round(lerpf(30.0, 100.0, clampf(fator, 0.0, 1.0))))
-	impacto_negativo = maxi(impacto_negativo, 1)
-	return -clampi(impacto_negativo, 1, 100)
+	return CatalogoProdutos.calcular_impacto_vendas(preco_atual, preco_mercado)
 
 
 ## Mecânica de reação/demanda baseada no impacto nas vendas em relação ao mercado.
@@ -554,7 +519,7 @@ func _processar_compra_com_reacao(movel: Variant, indice_nivel: int, nome_produt
 		_processar_compra_padrao(movel, indice_nivel, nome_produto)
 		return
 	var impacto: int = calcular_impacto_vendas(preco, preco_mercado)
-	if impacto <= IMPACTO_MINIMO:
+	if impacto <= CatalogoProdutos.IMPACTO_MINIMO:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
 		return
@@ -620,7 +585,7 @@ func _processar_reacao_sem_nivel(movel: Variant, nome_produto: String, preco: fl
 		_processar_compra_padrao_sem_nivel(movel, nome_produto, preco)
 		return
 	var impacto: int = calcular_impacto_vendas(preco, preco_mercado)
-	if impacto <= IMPACTO_MINIMO:
+	if impacto <= CatalogoProdutos.IMPACTO_MINIMO:
 		_mostrar_reacao(REACAO_MUITO_CARO, COR_REACAO_MUITO_CARO)
 		_rejeitar_compra_e_seguir(movel)
 		return

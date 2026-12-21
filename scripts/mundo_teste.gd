@@ -14,7 +14,8 @@ const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
 const PortaAutomaticaScript = preload("res://scripts/porta_automatica.gd")
 const SuporteCestinhasScript = preload("res://scripts/suporte_cestinhas.gd")
 const RepositorScript = preload("res://scripts/repositor.gd")
-const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
+const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
 
 const POSICAO_JOGADOR_INTERIOR: Vector3 = Vector3(4.6, 0.1, 6.2)
 const POSICAO_REPOSITOR: Vector3 = Vector3(1.8, 0.0, 6.8)
@@ -47,7 +48,7 @@ const POSICOES_GELADEIRAS = [
 # Área de entrega externa: calçada, zona de descarga e rua do caminhão.
 const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 ## Fardo único do início de jogo: o jogador precisa buscá-lo na Zona de Descarga.
-const PRODUTO_FARDO_INICIAL: String = "Feijão 1kg"
+const PRODUTO_FARDO_INICIAL: String = CatalogoProdutos.PRODUTO_FARDO_INICIAL
 const UNIDADES_FARDO_INICIAL: int = 10
 const ALTURA_FARDO_INICIAL: float = 0.17
 ## Ritmo de chegada dos clientes por dia: começa calmo e estabiliza a partir do Dia 3.
@@ -650,7 +651,7 @@ func _criar_fardo_inicial(posicoes_zona: Array) -> void:
 	var caixa: CaixaScript = CaixaScript.new()
 	caixa.name = "FardoInicial"
 	caixa.produto_nome = PRODUTO_FARDO_INICIAL
-	caixa.categoria = "secos"
+	caixa.categoria = CatalogoProdutos.obter_categoria(PRODUTO_FARDO_INICIAL)
 	caixa.quantidade = UNIDADES_FARDO_INICIAL
 	add_child(caixa)
 	var posicao_slot: Vector3 = posicoes_zona[0] as Vector3

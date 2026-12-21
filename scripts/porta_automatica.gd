@@ -3,7 +3,7 @@ extends Node3D
 ## o vão antes e depois da porta e abre as folhas quando qualquer CharacterBody3D
 ## (jogador ou cliente) se aproxima. Geometria leve, sem sombras dinâmicas.
 
-const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
+const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
 
 @export var largura_vao: float = 4.0
 @export var altura_vao: float = 2.8

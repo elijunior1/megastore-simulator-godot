@@ -7,7 +7,8 @@ extends StaticBody3D
 @export var num_niveis: int = 5
 @export var capacidade_por_nivel: int = 15
 
-const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
+const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
 
 const TAMANHO_ESTRUTURA = Vector3(1.5, 1.8, 0.5)
 const TAMANHO_GELADEIRA = Vector3(1.4, 2.1, 0.65)
@@ -50,12 +51,6 @@ const CORES_PRODUTO = [
 	Color(0.68, 0.40, 0.82),
 	Color(0.94, 0.52, 0.20),
 ]
-const COR_ARROZ = Color(0.93, 0.92, 0.88)
-const COR_FEIJAO = Color(0.45, 0.27, 0.16)
-const COR_CAFE = Color(0.14, 0.11, 0.10)
-const COR_LEITE = Color(0.93, 0.96, 0.99)
-const COR_REFRIGERANTE = Color(0.25, 0.72, 0.38)
-const COR_OLEO = Color(0.94, 0.76, 0.18)
 const COR_GELADEIRA_CORPO = Color(0.90, 0.93, 0.96)
 const COR_GELADEIRA_FRENTE = Color(0.72, 0.89, 0.97)
 const COR_GELADEIRA_PORTA = Color(0.80, 0.92, 0.98)
@@ -66,21 +61,8 @@ const COR_FUNDO_PRATELEIRA: Color = Color(0.52, 0.54, 0.57)
 const COR_TAMPA_LEITE: Color = Color(0.20, 0.48, 0.82)
 const COR_TAMPA_REFRIGERANTE: Color = Color(0.82, 0.16, 0.16)
 const COR_TAMPA_OLEO: Color = Color(0.86, 0.20, 0.16)
-const PRODUTO_ARROZ: String = "Arroz 1kg"
-const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
-const PRECOS_PADRAO = {
-	"Arroz 1kg": 4.5,
-	"Feijão 1kg": 8.0,
-	"Café 500g": 12.0,
-	"Óleo 900ml": 10.0,
-	"Leite 1L": 7.0,
-	"Refrigerante 2L": 9.0,
-}
-const CATEGORIAS_PRODUTO = {
-	"Leite 1L": "frios",
-	"Refrigerante 2L": "frios",
-}
-const CATEGORIA_PADRAO = "secos"
+const PRODUTO_ARROZ: String = CatalogoProdutos.PRODUTO_ARROZ_NOVO
+const PRODUTO_ARROZ_ANTIGO: String = CatalogoProdutos.PRODUTO_ARROZ_ANTIGO
 
 static var _cache_materiais: Dictionary = {}
 
@@ -490,7 +472,7 @@ func atualizar_preco_produto(nome_produto: String, novo_preco: float) -> void:
 
 ## Categoria do produto: "frios" para os refrigerados, "secos" para os demais.
 func obter_categoria_produto(nome: String) -> String:
-	return str(CATEGORIAS_PRODUTO.get(nome, CATEGORIA_PADRAO))
+	return CatalogoProdutos.obter_categoria(CatalogoProdutos.normalizar_nome(nome))
 
 
 func _categoria_compativel(nome: String) -> bool:
@@ -1011,26 +993,14 @@ func _preco_atual_do_produto(nome: String) -> float:
 		for computador in get_tree().get_nodes_in_group("computador"):
 			if computador.has_method("obter_preco"):
 				return float(computador.obter_preco(nome))
-	return float(PRECOS_PADRAO.get(nome, 4.5))
+	return CatalogoProdutos.obter_preco_padrao(nome)
 
 
 func _cor_do_produto(nome: String) -> Color:
-	if nome == PRODUTO_ARROZ_ANTIGO:
-		return COR_ARROZ
-	match nome:
-		"Arroz 1kg":
-			return COR_ARROZ
-		"Feijão 1kg":
-			return COR_FEIJAO
-		"Café 500g":
-			return COR_CAFE
-		"Leite 1L":
-			return COR_LEITE
-		"Refrigerante 2L":
-			return COR_REFRIGERANTE
-		"Óleo 900ml":
-			return COR_OLEO
-	if nome.is_empty():
+	var nome_normalizado: String = CatalogoProdutos.normalizar_nome(nome)
+	if not CatalogoProdutos.obter_produto(nome_normalizado).is_empty():
+		return CatalogoProdutos.obter_cor(nome_normalizado)
+	if nome_normalizado.is_empty():
 		return Color(0.65, 0.65, 0.65)
-	var indice: int = abs(nome.hash()) % CORES_PRODUTO.size()
+	var indice: int = abs(nome_normalizado.hash()) % CORES_PRODUTO.size()
 	return CORES_PRODUTO[indice]

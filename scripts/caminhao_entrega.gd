@@ -4,6 +4,7 @@ extends Node3D
 ## e vai embora. Toda a geometria usa BoxMesh/CylinderMesh sem sombras.
 
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
 
 enum Estado { OCULTO, CHEGANDO, ABRINDO_PORTA, PEGANDO_CAIXAS, INDO_DESCARGA, VOLTANDO_BAU, FECHANDO_E_SAINDO }
 
@@ -30,15 +31,6 @@ const RAIO_OCUPACAO_SLOT: float = 0.42
 # Aproximação pelo lado da rua (+Z no mundo), de frente para a grade de caixas.
 const OFFSET_APROXIMACAO_SLOT: Vector3 = Vector3(0.0, 0.0, 0.45)
 const ALTURA_CAIXA_DEPOSITADA: float = 0.17
-
-const CORES_PRODUTOS: Dictionary = {
-	"Arroz 1kg": Color(0.93, 0.92, 0.88),
-	"Feijão 1kg": Color(0.45, 0.27, 0.16),
-	"Café 500g": Color(0.14, 0.11, 0.10),
-	"Leite 1L": Color(0.62, 0.82, 0.96),
-	"Refrigerante 2L": Color(0.25, 0.72, 0.38),
-	"Óleo 900ml": Color(0.94, 0.76, 0.18),
-}
 
 @export var ponto_parada: Vector3 = Vector3(-0.6, 0.0, 17.15)
 @export var posicoes_descarga: Array = []
@@ -160,9 +152,8 @@ func restaurar_fila_proximo_dia(dados: Array) -> void:
 		var produto_nome: String = str(item.get("produto_nome", ""))
 		if produto_nome.is_empty():
 			continue
-		if produto_nome == "Arroz 5kg":
-			produto_nome = "Arroz 1kg"
-		var unidades_padrao: int = 30 if produto_nome == "Arroz 1kg" else 6
+		produto_nome = CatalogoProdutos.normalizar_nome(produto_nome)
+		var unidades_padrao: int = CatalogoProdutos.obter_unidades(produto_nome)
 		fila_proximo_dia.append({
 			"produto_nome": produto_nome,
 			"categoria": str(item.get("categoria", "secos")),
@@ -516,12 +507,10 @@ func _depositar_caixa(indice_slot: int) -> void:
 	var caixa = CaixaEntregaScript.new()
 	_caixas_entregues += 1
 	caixa.name = "CaixaEntregue%d" % _caixas_entregues
-	var nome_produto: String = str(dados.get("produto_nome", "Arroz 1kg"))
-	if nome_produto == "Arroz 5kg":
-		nome_produto = "Arroz 1kg"
+	var nome_produto: String = CatalogoProdutos.normalizar_nome(str(dados.get("produto_nome", CatalogoProdutos.PRODUTO_ARROZ_NOVO)))
 	caixa.produto_nome = nome_produto
-	caixa.categoria = str(dados.get("categoria", "secos"))
-	var unidades_padrao: int = 30 if nome_produto == "Arroz 1kg" else 6
+	caixa.categoria = str(dados.get("categoria", CatalogoProdutos.obter_categoria(nome_produto)))
+	var unidades_padrao: int = CatalogoProdutos.obter_unidades(nome_produto)
 	caixa.quantidade = int(dados.get("quantidade_por_caixa", unidades_padrao))
 	pai.add_child(caixa)
 	var pos_slot: Vector3 = _obter_posicao_slot(indice_slot)
@@ -529,9 +518,7 @@ func _depositar_caixa(indice_slot: int) -> void:
 
 
 func _cor_do_produto(nome: String) -> Color:
-	if CORES_PRODUTOS.has(nome):
-		return CORES_PRODUTOS[nome] as Color
-	return Color(0.72, 0.52, 0.3)
+	return CatalogoProdutos.obter_cor(CatalogoProdutos.normalizar_nome(nome))
 
 
 func _atualizar_caixas_maos() -> void:

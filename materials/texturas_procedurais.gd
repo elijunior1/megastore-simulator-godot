@@ -3,6 +3,8 @@ extends RefCounted
 ## e materiais StandardMaterial3D armazenados em cache. Sem reflexos pesados e
 ## sem depender de arquivos de imagem externos.
 
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+
 const TAMANHO_PEQUENO: int = 64
 const TAMANHO_MEDIO: int = 128
 const LARGURA_ROTULO: int = 96
@@ -317,12 +319,13 @@ static func _gerar_imagem_parede_loja() -> Image:
 ## Rótulo frontal falsificado de um produto (96x128), com faixas e nome próprios.
 ## O material usa uv1_scale (3, 2) para preencher a face de um BoxMesh fino.
 static func material_rotulo_produto(nome: String) -> StandardMaterial3D:
-	var chave: String = "rotulo_produto_" + nome
+	var nome_normalizado: String = CatalogoProdutos.normalizar_nome(nome)
+	var chave: String = "rotulo_produto_" + nome_normalizado
 	if _cache_materiais.has(chave):
 		return _cache_materiais[chave] as StandardMaterial3D
 
 	var imagem: Image
-	match nome:
+	match nome_normalizado:
 		"Arroz 1kg":
 			imagem = _gerar_imagem_rotulo_talon()
 		"Feijão 1kg":
@@ -565,9 +568,7 @@ static func _gerar_imagem_rotulo_kuatao() -> Image:
 ## Ícone pequeno (48x48) para a interface do computador, gerado uma única vez
 ## e guardado em cache. Cada produto tem uma embalagem/garrafa própria.
 static func obter_icone_produto(nome_produto: String) -> ImageTexture:
-	var nome: String = nome_produto
-	if nome == "Arroz 5kg":
-		nome = "Arroz 1kg"
+	var nome: String = CatalogoProdutos.normalizar_nome(nome_produto)
 	if _cache_icones.has(nome):
 		return _cache_icones[nome] as ImageTexture
 	var imagem: Image = _gerar_imagem_icone_produto(nome)
@@ -579,7 +580,7 @@ static func obter_icone_produto(nome_produto: String) -> ImageTexture:
 static func _gerar_imagem_icone_produto(nome_produto: String) -> Image:
 	var imagem: Image = Image.create_empty(TAMANHO_ICONE, TAMANHO_ICONE, false, Image.FORMAT_RGBA8)
 	imagem.fill_rect(Rect2i(0, 0, TAMANHO_ICONE, TAMANHO_ICONE), Color(0.0, 0.0, 0.0, 0.0))
-	match nome_produto:
+	match CatalogoProdutos.normalizar_nome(nome_produto):
 		"Arroz 1kg":
 			_desenhar_icone_arroz_talon(imagem)
 		"Feijão 1kg":

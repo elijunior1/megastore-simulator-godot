@@ -8,6 +8,8 @@ signal resumo_dia_exibido(dados: Dictionary)
 signal dia_iniciado(dia: int)
 signal bloqueio_solicitado(bloqueado: bool)
 
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+
 const HORA_INICIO: float = 8.0
 const HORA_FECHAMENTO: float = 22.0
 ## 0.03 hora do jogo por segundo real: 14 horas de expediente duram ~467 segundos (~7min47s).
@@ -24,9 +26,8 @@ const CUSTO_FIXO_BASE_DIA2: float = 30.0
 const CUSTO_FIXO_BASE: float = 40.0
 const CUSTO_FIXO_OPERADOR: float = 60.0
 const CUSTO_FIXO_REPOSITOR: float = 50.0
-const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
-const PRODUTO_ARROZ_NOVO: String = "Arroz 1kg"
-const PRECO_PADRAO_ARROZ: float = 4.5
+const PRODUTO_ARROZ_ANTIGO: String = CatalogoProdutos.PRODUTO_ARROZ_ANTIGO
+const PRODUTO_ARROZ_NOVO: String = CatalogoProdutos.PRODUTO_ARROZ_NOVO
 
 var dinheiro: float = DINHEIRO_INICIAL
 
@@ -364,7 +365,7 @@ func carregar_jogo() -> bool:
 			precos_salvos[nome_chave] = float(dic_precos[chave])
 		# Save antigo tinha "Arroz 5kg" em outra escala de preço: reinicia no padrão.
 		if tinha_arroz_antigo and not precos_salvos.has(PRODUTO_ARROZ_NOVO):
-			precos_salvos[PRODUTO_ARROZ_NOVO] = PRECO_PADRAO_ARROZ
+			precos_salvos[PRODUTO_ARROZ_NOVO] = CatalogoProdutos.obter_preco_padrao(PRODUTO_ARROZ_NOVO)
 
 	prateleiras_compradas_salvas = clampi(int(dados.get("prateleiras_compradas", 0)), 0, MAX_PRATELEIRAS_TOTAL)
 
@@ -430,12 +431,11 @@ func carregar_jogo() -> bool:
 			var produto_nome: String = str(item.get("produto_nome", ""))
 			if produto_nome.is_empty():
 				continue
-			if produto_nome == PRODUTO_ARROZ_ANTIGO:
-				produto_nome = PRODUTO_ARROZ_NOVO
-			var unidades_padrao: int = 30 if produto_nome == PRODUTO_ARROZ_NOVO else 6
+			produto_nome = CatalogoProdutos.normalizar_nome(produto_nome)
+			var unidades_padrao: int = CatalogoProdutos.obter_unidades(produto_nome)
 			fila_proximo_dia_salva.append({
 				"produto_nome": produto_nome,
-				"categoria": str(item.get("categoria", "secos")),
+				"categoria": str(item.get("categoria", CatalogoProdutos.obter_categoria(produto_nome))),
 				"quantidade_por_caixa": int(item.get("quantidade_por_caixa", unidades_padrao)),
 			})
 
@@ -452,9 +452,7 @@ func carregar_jogo() -> bool:
 
 
 func _normalizar_nome_produto(nome: String) -> String:
-	if nome == PRODUTO_ARROZ_ANTIGO:
-		return PRODUTO_ARROZ_NOVO
-	return nome
+	return CatalogoProdutos.normalizar_nome(nome)
 
 
 ## Mantém tanto o formato novo (array "niveis") quanto o antigo (produto/quantidade/preco).

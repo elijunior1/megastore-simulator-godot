@@ -7,27 +7,12 @@ extends RigidBody3D
 ## Categoria do produto transportado: "secos" (padrão) ou "frios".
 @export var categoria: String = "secos"
 
-const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
-const PRODUTO_ARROZ: String = "Arroz 1kg"
-const PRODUTO_ARROZ_ANTIGO: String = "Arroz 5kg"
-## Unidades por fardo/caixa conforme o produto (mesma tabela do computador).
-const UNIDADES_POR_PRODUTO: Dictionary = {
-	"Arroz 1kg": 30,
-	"Feijão 1kg": 10,
-	"Café 500g": 20,
-	"Óleo 900ml": 20,
-	"Leite 1L": 12,
-	"Refrigerante 2L": 6,
-}
-const UNIDADES_PADRAO: int = 6
+const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
+const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+
+const PRODUTO_ARROZ: String = CatalogoProdutos.PRODUTO_ARROZ_NOVO
+const PRODUTO_ARROZ_ANTIGO: String = CatalogoProdutos.PRODUTO_ARROZ_ANTIGO
 const TAMANHO = Vector3(0.4, 0.3, 0.4)
-const COR_CAIXA = Color(0.72, 0.52, 0.3)
-const COR_ARROZ = Color(0.93, 0.92, 0.88)
-const COR_FEIJAO = Color(0.45, 0.27, 0.16)
-const COR_CAFE = Color(0.14, 0.11, 0.10)
-const COR_LEITE = Color(0.62, 0.82, 0.96)
-const COR_REFRIGERANTE = Color(0.25, 0.72, 0.38)
-const COR_OLEO = Color(0.94, 0.76, 0.18)
 
 var _segurando: bool = false
 var _pai_original: Node = null
@@ -53,10 +38,7 @@ func obter_unidades_do_produto(nome: String) -> int:
 
 
 func _obter_unidades_do_produto(nome: String) -> int:
-	var unidades_variant: Variant = UNIDADES_POR_PRODUTO.get(nome, null)
-	if typeof(unidades_variant) == TYPE_INT:
-		return int(unidades_variant)
-	return UNIDADES_PADRAO
+	return CatalogoProdutos.obter_unidades(CatalogoProdutos.normalizar_nome(nome))
 
 
 func _garantir_visual() -> void:
@@ -103,7 +85,7 @@ func _aplicar_visual_fardo_arroz(malha: MeshInstance3D) -> void:
 	add_child(container)
 
 	var material_pacote: StandardMaterial3D = StandardMaterial3D.new()
-	material_pacote.albedo_color = COR_ARROZ
+	material_pacote.albedo_color = CatalogoProdutos.COR_ARROZ
 	material_pacote.roughness = 0.82
 	material_pacote.metallic = 0.0
 
@@ -194,22 +176,7 @@ func _garantir_etiqueta() -> void:
 
 ## Cor da caixa conforme o produto; nomes desconhecidos usam a cor padrão.
 func _cor_do_produto(nome: String) -> Color:
-	if nome == PRODUTO_ARROZ_ANTIGO:
-		return COR_ARROZ
-	match nome:
-		"Arroz 1kg":
-			return COR_ARROZ
-		"Feijão 1kg":
-			return COR_FEIJAO
-		"Café 500g":
-			return COR_CAFE
-		"Leite 1L":
-			return COR_LEITE
-		"Refrigerante 2L":
-			return COR_REFRIGERANTE
-		"Óleo 900ml":
-			return COR_OLEO
-	return COR_CAIXA
+	return CatalogoProdutos.obter_cor(CatalogoProdutos.normalizar_nome(nome))
 
 
 func _garantir_colisao() -> void:
