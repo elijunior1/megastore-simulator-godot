@@ -947,7 +947,7 @@ func _criar_interface(jogador) -> void:
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F8: mutar áudio  |  F9: reiniciar save  |  ESC: menu de pausa"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [C] Limpar etiqueta  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F8: mutar áudio  |  F9: reiniciar save  |  ESC: menu de pausa"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)

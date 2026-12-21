@@ -209,6 +209,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_E:
 				_tempo_recarga_e = INTERVALO_ABASTECIMENTO
 				_interagir()
+			KEY_C:
+				_limpar_etiqueta_na_mira()
 			KEY_G:
 				_soltar_caixa()
 			KEY_M:
@@ -283,6 +285,26 @@ func _interagir() -> void:
 		# Transfere uma unidade da caixa para o nível específico na mira.
 		_tentar_abastecer_com_caixa()
 
+	_atualizar_prompt()
+
+
+## Limpa a etiqueta fixa do nível zerado na mira, permitindo trocar o produto.
+func _limpar_etiqueta_na_mira() -> void:
+	if bloqueado:
+		return
+	var alvo: Variant = _alvo_na_mira()
+	var info_nivel: Dictionary = _extrair_info_nivel(alvo)
+	if info_nivel.is_empty():
+		return
+	var movel: Variant = info_nivel.get("movel", null)
+	var indice: int = int(info_nivel.get("indice", -1))
+	if movel == null or not is_instance_valid(movel) or indice < 0:
+		return
+	if not movel.has_method("limpar_etiqueta_nivel"):
+		return
+	var limpou: bool = bool(movel.call("limpar_etiqueta_nivel", indice))
+	if limpou:
+		_tocar_som_abastecer()
 	_atualizar_prompt()
 
 
@@ -565,7 +587,7 @@ func _atualizar_prompt() -> void:
 
 	if caixa_na_mao == null:
 		var movel_movivel: Node3D = _obter_movel_movivel(alvo)
-		if movel_movivel != null:
+		if movel_movivel != null and texto != "[E] Abastecer | [C] Limpar Etiqueta":
 			if texto.is_empty():
 				texto = "[M] Mover Móvel"
 			else:
@@ -596,6 +618,9 @@ func _montar_prompt_nivel(info_nivel: Dictionary) -> String:
 	if movel.has_method("obter_capacidade_por_nivel"):
 		capacidade_nivel = int(movel.obter_capacidade_por_nivel())
 	var nivel_vazio: bool = produto_nivel.is_empty() or qtd_nivel <= 0
+
+	if qtd_nivel <= 0 and not produto_nivel.is_empty():
+		return "[E] Abastecer | [C] Limpar Etiqueta"
 
 	if caixa_na_mao == null:
 		if nivel_vazio:

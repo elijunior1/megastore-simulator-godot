@@ -234,6 +234,7 @@ func _escolher_alvo_para(produto: String, categoria: String) -> Dictionary:
 		return {}
 	var melhor_movel: Node3D = null
 	var melhor_nivel: int = -1
+	var melhor_quantidade: int = 2147483647
 	var melhor_distancia: float = INF
 	for grupo in GRUPOS_MOVEIS:
 		for movel_variant in get_tree().get_nodes_in_group(grupo):
@@ -245,9 +246,15 @@ func _escolher_alvo_para(produto: String, categoria: String) -> Dictionary:
 			var nivel: int = _nivel_disponivel_no_movel(movel, produto, categoria)
 			if nivel < 0:
 				continue
+			var quantidade_nivel: int = _quantidade_no_nivel(movel, nivel)
 			var ponto_frente: Vector3 = _ponto_frente_movel(movel)
 			var distancia: float = _distancia_horizontal(ponto_frente)
-			if distancia < melhor_distancia:
+			# Prioriza o nível com menor estoque; distância só desempata.
+			if (
+				quantidade_nivel < melhor_quantidade
+				or (quantidade_nivel == melhor_quantidade and distancia < melhor_distancia)
+			):
+				melhor_quantidade = quantidade_nivel
 				melhor_distancia = distancia
 				melhor_movel = movel
 				melhor_nivel = nivel
@@ -273,27 +280,44 @@ func _nivel_disponivel_no_movel(movel: Node3D, produto: String, categoria: Strin
 		capacidade = int(capacidade_variant)
 	if capacidade < 1:
 		capacidade = 10
-	# Primeiro completa um nível que já tenha o mesmo produto.
+	# Só abastece níveis com etiqueta fixa do produto e espaço livre,
+	# escolhendo o de menor quantidade para zerados serem repostos primeiro.
+	var melhor_indice: int = -1
+	var menor_quantidade: int = capacidade
 	for i in range(niveis.size()):
 		if typeof(niveis[i]) != TYPE_DICTIONARY:
 			continue
 		var nivel: Dictionary = niveis[i] as Dictionary
 		var produto_nivel: String = str(nivel.get("produto_aceito", ""))
-		var quantidade: int = int(nivel.get("quantidade_atual", 0))
-		if produto_nivel == produto and quantidade > 0 and quantidade < capacidade:
-			if _nivel_aceita_produto(movel, i, produto, categoria):
-				return i
-	# Depois procura um nível vazio.
-	for i in range(niveis.size()):
-		if typeof(niveis[i]) != TYPE_DICTIONARY:
+		if produto_nivel.is_empty() or produto_nivel != produto:
 			continue
-		var nivel: Dictionary = niveis[i] as Dictionary
-		var produto_nivel: String = str(nivel.get("produto_aceito", ""))
 		var quantidade: int = int(nivel.get("quantidade_atual", 0))
-		if produto_nivel.is_empty() or quantidade <= 0:
-			if _nivel_aceita_produto(movel, i, produto, categoria):
-				return i
-	return -1
+		if quantidade < 0:
+			quantidade = 0
+		if quantidade >= capacidade:
+			continue
+		if melhor_indice >= 0 and quantidade >= menor_quantidade:
+			continue
+		if not _nivel_aceita_produto(movel, i, produto, categoria):
+			continue
+		melhor_indice = i
+		menor_quantidade = quantidade
+	return melhor_indice
+
+
+func _quantidade_no_nivel(movel: Node3D, indice: int) -> int:
+	if movel == null or not is_instance_valid(movel) or indice < 0:
+		return 0
+	if movel.has_method("obter_quantidade_no_nivel"):
+		return int(movel.call("obter_quantidade_no_nivel", indice))
+	var niveis_variant: Variant = movel.get("niveis")
+	if typeof(niveis_variant) != TYPE_ARRAY:
+		return 0
+	var niveis: Array = niveis_variant as Array
+	if indice >= niveis.size() or typeof(niveis[indice]) != TYPE_DICTIONARY:
+		return 0
+	var nivel: Dictionary = niveis[indice] as Dictionary
+	return int(nivel.get("quantidade_atual", 0))
 
 
 func _movel_aceita_categoria(movel: Node3D, categoria: String) -> bool:

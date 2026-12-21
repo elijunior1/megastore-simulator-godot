@@ -33,6 +33,8 @@ const COR_ETIQUETA_FUNDO: Color = Color(0.96, 0.95, 0.91)
 const COR_ETIQUETA_LARANJA: Color = Color(0.95, 0.52, 0.12)
 const COR_ETIQUETA_TEXTO: Color = Color(0.08, 0.08, 0.10)
 const COR_ETIQUETA_TEXTO_VAZIO: Color = Color(0.48, 0.48, 0.50)
+const COR_ETIQUETA_TEXTO_SEM_ESTOQUE: Color = Color(0.78, 0.24, 0.16)
+const COR_ETIQUETA_PRECO_SEM_ESTOQUE: Color = Color(1.0, 0.78, 0.48)
 
 # Dimensões reais (largura x altura x profundidade, em metros).
 const TAMANHO_ARROZ = Vector3(0.24, 0.32, 0.11)
@@ -120,7 +122,7 @@ func _garantir_dados_niveis() -> void:
 			var origem: Dictionary = antigos[i]
 			var produto: String = str(origem.get("produto_aceito", ""))
 			var quantidade: int = clampi(int(origem.get("quantidade_atual", 0)), 0, capacidade_por_nivel)
-			if not produto.is_empty() and quantidade > 0:
+			if not produto.is_empty():
 				novo["produto_aceito"] = produto
 				novo["quantidade_atual"] = quantidade
 				novo["preco_venda"] = float(origem.get("preco_venda", 0.0))
@@ -390,12 +392,13 @@ func adicionar_produto_no_nivel(indice_nivel: int, nome: String, categoria_caixa
 	if not pode_adicionar_no_nivel(indice_nivel, nome, categoria_caixa):
 		return false
 	var nivel: Dictionary = niveis[indice_nivel]
-	var quantidade: int = int(nivel["quantidade_atual"])
 	var produto_atual: String = str(nivel["produto_aceito"])
-	if quantidade <= 0 or produto_atual.is_empty():
+	if produto_atual.is_empty():
 		nivel["produto_aceito"] = nome
 		nivel["preco_venda"] = _preco_atual_do_produto(nome)
 		nivel["quantidade_atual"] = 0
+	elif float(nivel["preco_venda"]) <= 0.0:
+		nivel["preco_venda"] = _preco_atual_do_produto(nome)
 	nivel["quantidade_atual"] = int(nivel["quantidade_atual"]) + 1
 	_atualizar_produtos_nivel(indice_nivel)
 	_atualizar_label()
@@ -429,7 +432,7 @@ func pode_adicionar_no_nivel(indice_nivel: int, nome: String, categoria_caixa: S
 	if quantidade >= capacidade_por_nivel:
 		return false
 	var produto_atual: String = str(nivel["produto_aceito"])
-	if quantidade <= 0 or produto_atual.is_empty():
+	if produto_atual.is_empty():
 		return true
 	return produto_atual == nome
 
@@ -445,7 +448,7 @@ func adicionar_produto(nome: String, categoria_caixa: String = "") -> bool:
 			return adicionar_produto_no_nivel(i, nome, categoria)
 	for i in range(niveis.size()):
 		var nivel: Dictionary = niveis[i]
-		if int(nivel["quantidade_atual"]) <= 0 or str(nivel["produto_aceito"]).is_empty():
+		if str(nivel["produto_aceito"]).is_empty():
 			return adicionar_produto_no_nivel(i, nome, categoria)
 	return false
 
@@ -515,12 +518,26 @@ func retirar_produto_do_nivel(indice_nivel: int) -> Dictionary:
 	var nova_quantidade: int = int(nivel_escolhido["quantidade_atual"]) - 1
 	if nova_quantidade <= 0:
 		nova_quantidade = 0
-		nivel_escolhido["produto_aceito"] = ""
-		nivel_escolhido["preco_venda"] = 0.0
 	nivel_escolhido["quantidade_atual"] = nova_quantidade
 	_atualizar_produtos_nivel(indice_nivel)
 	_atualizar_label()
 	return {"sucesso": true, "nome": nome, "preco": preco, "indice_nivel": indice_nivel}
+
+
+## Limpa a etiqueta fixa de um nível zerado, voltando a placa para "VAZIO".
+func limpar_etiqueta_nivel(indice_nivel: int) -> bool:
+	if indice_nivel < 0 or indice_nivel >= niveis.size():
+		return false
+	var nivel: Dictionary = niveis[indice_nivel]
+	if int(nivel["quantidade_atual"]) > 0:
+		return false
+	if str(nivel["produto_aceito"]).is_empty():
+		return false
+	nivel["produto_aceito"] = ""
+	nivel["preco_venda"] = 0.0
+	_atualizar_produtos_nivel(indice_nivel)
+	_atualizar_label()
+	return true
 
 
 ## Retira uma unidade de um nível aleatório que tenha estoque (usado pelos clientes).
@@ -668,7 +685,7 @@ func _restaurar_niveis_salvos(lista: Array) -> void:
 		var preco_salvo: float = float(origem.get("preco_venda", origem.get("preco", 0.0)))
 		if migrou_arroz:
 			preco_salvo = 0.0
-		if quantidade_nivel <= 0 or produto.is_empty():
+		if produto.is_empty():
 			continue
 		if not _categoria_compativel(produto):
 			continue
@@ -755,11 +772,17 @@ func _atualizar_etiqueta_nivel(indice: int) -> void:
 	var preco: float = float(nivel["preco_venda"])
 	var label_nome: Label3D = _labels_etiqueta_nome[indice]
 	var label_preco: Label3D = _labels_etiqueta_preco[indice]
-	if quantidade <= 0 or produto.is_empty():
+	if produto.is_empty():
 		label_nome.text = "VAZIO"
 		label_nome.modulate = COR_ETIQUETA_TEXTO_VAZIO
 		label_preco.text = "R$ --"
 		label_preco.modulate = Color(0.95, 0.90, 0.86)
+	elif quantidade <= 0:
+		# Etiqueta fixa permanece no nível zerado para o Repositor repor o item certo.
+		label_nome.text = "%s\n0/%d" % [produto, capacidade_por_nivel]
+		label_nome.modulate = COR_ETIQUETA_TEXTO_SEM_ESTOQUE
+		label_preco.text = "REPOR"
+		label_preco.modulate = COR_ETIQUETA_PRECO_SEM_ESTOQUE
 	else:
 		label_nome.text = "%s\n%d/%d" % [produto, quantidade, capacidade_por_nivel]
 		label_nome.modulate = COR_ETIQUETA_TEXTO
