@@ -34,15 +34,16 @@ const FAIXAS_PRECO: Dictionary = {
 	"Leite 1L": {"promo": 8.0, "mercado": 9.0, "teto": 10.0},
 	"Refrigerante 2L": {"promo": 8.5, "mercado": 9.5, "teto": 10.5},
 }
-const CHANCE_COMPRA_MEIO_CARO: float = 0.35
-const MAX_UNIDADES_CLIENTE: int = 5
-const QUANTIDADE_MINIMA_PRECO_BOM: int = 2
-const QUANTIDADE_MAXIMA_PRECO_BOM: int = 4
+const CHANCE_COMPRA_MEIO_CARO: float = 0.30
+const QUANTIDADE_MINIMA_PRECO_BOM: int = 1
+const QUANTIDADE_MAXIMA_PRECO_BOM: int = 2
+const QUANTIDADE_MINIMA_PROMOCAO: int = 2
+const QUANTIDADE_MAXIMA_PROMOCAO: int = 4
 const TEMPO_REACAO: float = 2.5
 const REACAO_MUITO_CARO: String = "Muito caro!"
 const REACAO_MEIO_CARO: String = "Tá meio caro..."
 const REACAO_PRECO_BOM: String = "Preço bom!"
-const REACAO_PROMOCAO: String = "Promoção imperdível!"
+const REACAO_PROMOCAO: String = "Promoção!"
 const COR_REACAO_MUITO_CARO: Color = Color(1.0, 0.25, 0.25)
 const COR_REACAO_MEIO_CARO: Color = Color(1.0, 0.84, 0.22)
 const COR_REACAO_PRECO_BOM: Color = Color(0.35, 0.95, 0.45)
@@ -532,7 +533,8 @@ func _processar_compra_com_reacao(movel: Variant, indice_nivel: int, nome_produt
 			_rejeitar_compra_e_seguir(movel)
 		return
 	_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
-	var pegos_promocao: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, MAX_UNIDADES_CLIENTE)
+	var quantidade_promocao: int = randi_range(QUANTIDADE_MINIMA_PROMOCAO, QUANTIDADE_MAXIMA_PROMOCAO)
+	var pegos_promocao: int = _tentar_pegar_unidades(movel, indice_nivel, nome_produto, quantidade_promocao)
 	if pegos_promocao > 0:
 		_continuar_apos_compra_padrao()
 	else:
@@ -575,7 +577,7 @@ func _processar_reacao_sem_nivel(movel: Variant, nome_produto: String, preco: fl
 		quantidade_desejada = randi_range(QUANTIDADE_MINIMA_PRECO_BOM, QUANTIDADE_MAXIMA_PRECO_BOM)
 	else:
 		_mostrar_reacao(REACAO_PROMOCAO, COR_REACAO_PROMOCAO)
-		quantidade_desejada = MAX_UNIDADES_CLIENTE
+		quantidade_desejada = randi_range(QUANTIDADE_MINIMA_PROMOCAO, QUANTIDADE_MAXIMA_PROMOCAO)
 	var pegos: int = _registrar_unidades_sem_nivel(nome_produto, preco, quantidade_desejada)
 	if pegos > 0:
 		_continuar_apos_compra_padrao()

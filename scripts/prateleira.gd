@@ -1,11 +1,11 @@
 extends StaticBody3D
 ## Móvel de estoque completo: estante (produtos secos) ou geladeira (produtos frios).
-## Cada móvel tem 5 níveis horizontais independentes, com até 10 unidades por nível
-## (2 fileiras de 5), colisão própria para mira e plaquinha de preço frontal por nível.
+## Cada móvel tem 5 níveis horizontais independentes, com até 15 unidades por nível
+## (3 fileiras de 5), colisão própria para mira e plaquinha de preço frontal por nível.
 
 @export var tipo_movel: String = "prateleira"
 @export var num_niveis: int = 5
-@export var capacidade_por_nivel: int = 10
+@export var capacidade_por_nivel: int = 15
 
 const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 
@@ -21,9 +21,9 @@ const LARGURA_BANDEJA_GELADEIRA: float = 1.16
 const PROFUNDIDADE_BANDEJA_GELADEIRA: float = 0.52
 const Z_CENTRO_BANDEJA_GELADEIRA: float = 0.07
 const COLUNAS_POR_NIVEL: int = 5
-const FILEIRAS_POR_NIVEL: int = 2
-const LINHAS_PRATELEIRA: Array[float] = [0.10, -0.06]
-const LINHAS_GELADEIRA: Array[float] = [0.21, 0.09]
+const FILEIRAS_POR_NIVEL: int = 3
+const LINHAS_PRATELEIRA: Array[float] = [0.11, 0.0, -0.11]
+const LINHAS_GELADEIRA: Array[float] = [0.24, 0.07, -0.10]
 const LARGURA_UTIL_PRATELEIRA: float = 1.30
 const LARGURA_UTIL_GELADEIRA: float = 0.98
 const ESCALA_PRODUTO_GELADEIRA: float = 0.80
@@ -126,7 +126,7 @@ func _garantir_dados_niveis() -> void:
 	if num_niveis < 1:
 		num_niveis = 1
 	if capacidade_por_nivel < 1:
-		capacidade_por_nivel = 10
+		capacidade_por_nivel = 15
 	if niveis.size() == num_niveis:
 		return
 	var antigos: Array[Dictionary] = niveis.duplicate(true)

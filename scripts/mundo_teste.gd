@@ -50,12 +50,11 @@ const PONTO_ENTREGA_CAIXAS = Vector3(8.3, 0.4, 6.0)
 const PRODUTO_FARDO_INICIAL: String = "Feijão 1kg"
 const UNIDADES_FARDO_INICIAL: int = 10
 const ALTURA_FARDO_INICIAL: float = 0.17
-## Ritmo de chegada dos clientes por dia: começa espaçado e acelera com a reputação.
-const INTERVALO_CLIENTE_DIA1: float = 11.0
-const INTERVALO_CLIENTE_DIA2: float = 9.5
-const INTERVALO_CLIENTE_BASE: float = 8.0
-const INTERVALO_CLIENTE_REDUCAO_DIA: float = 0.3
-const INTERVALO_CLIENTE_MINIMO: float = 6.0
+## Ritmo de chegada dos clientes por dia: começa espaçado e estabiliza no Dia 4.
+const INTERVALO_CLIENTE_DIA1: float = 15.0
+const INTERVALO_CLIENTE_DIA2: float = 12.0
+const INTERVALO_CLIENTE_DIA3: float = 9.5
+const INTERVALO_CLIENTE_ESTAVEL: float = 7.5
 const MAX_CLIENTES = 6
 
 const CALCADA_COMPRIMENTO: float = 56.0
@@ -715,8 +714,8 @@ func _criar_timer_clientes() -> void:
 		_timer_clientes.start()
 
 
-## Intervalo entre clientes conforme o dia: 11s no Dia 1, 9.5s no Dia 2 e,
-## a partir do Dia 3, 8s reduzindo 0.3s por dia até o piso de 6s.
+## Intervalo entre clientes conforme o dia: 15s no Dia 1, 12s no Dia 2,
+## 9.5s no Dia 3 e 7.5s a partir do Dia 4.
 func _obter_intervalo_clientes() -> float:
 	var dia: int = 1
 	if _game_manager != null and is_instance_valid(_game_manager):
@@ -727,8 +726,9 @@ func _obter_intervalo_clientes() -> float:
 		return INTERVALO_CLIENTE_DIA1
 	if dia == 2:
 		return INTERVALO_CLIENTE_DIA2
-	var intervalo: float = INTERVALO_CLIENTE_BASE - INTERVALO_CLIENTE_REDUCAO_DIA * float(dia - 3)
-	return maxf(intervalo, INTERVALO_CLIENTE_MINIMO)
+	if dia == 3:
+		return INTERVALO_CLIENTE_DIA3
+	return INTERVALO_CLIENTE_ESTAVEL
 
 
 func _spawnar_cliente() -> void:

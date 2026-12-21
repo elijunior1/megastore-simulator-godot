@@ -18,6 +18,8 @@ const INTERVALO_AUTOSAVE: float = 5.0
 const DINHEIRO_INICIAL: float = 150.0
 const MAX_PRATELEIRAS_TOTAL: int = 8
 const MAX_GELADEIRAS_TOTAL: int = 3
+const CUSTO_FIXO_BASE_DIA1: float = 15.0
+const CUSTO_FIXO_BASE_DIA2: float = 25.0
 const CUSTO_FIXO_BASE: float = 35.0
 const CUSTO_FIXO_OPERADOR: float = 60.0
 const CUSTO_FIXO_REPOSITOR: float = 50.0
@@ -37,7 +39,7 @@ var expediente_encerrado: bool = false
 var receita_dia: float = 0.0
 var gastos_dia: float = 0.0
 var clientes_atendidos_dia: int = 0
-var custo_fixo_dia: float = CUSTO_FIXO_BASE
+var custo_fixo_dia: float = CUSTO_FIXO_BASE_DIA1
 var operador_contratado: bool = false
 var repositor_contratado: bool = false
 
@@ -125,8 +127,16 @@ func definir_repositor_contratado(contratado: bool) -> void:
 	_recalcular_custo_fixo()
 
 
+func _obter_custo_fixo_base(dia: int) -> float:
+	if dia <= 1:
+		return CUSTO_FIXO_BASE_DIA1
+	if dia == 2:
+		return CUSTO_FIXO_BASE_DIA2
+	return CUSTO_FIXO_BASE
+
+
 func _recalcular_custo_fixo() -> void:
-	custo_fixo_dia = CUSTO_FIXO_BASE
+	custo_fixo_dia = _obter_custo_fixo_base(dia_atual)
 	if operador_contratado:
 		custo_fixo_dia += CUSTO_FIXO_OPERADOR
 	if repositor_contratado:
@@ -175,6 +185,7 @@ func iniciar_proximo_dia() -> void:
 	expediente_encerrado = false
 	_fim_do_dia_processado = false
 	_tempo_autosave = 0.0
+	_recalcular_custo_fixo()
 
 	if is_inside_tree():
 		var caminhao: Node = get_tree().get_first_node_in_group("caminhao_entrega")
@@ -399,7 +410,7 @@ func reiniciar_save() -> void:
 	clientes_atendidos_dia = 0
 	operador_contratado = false
 	repositor_contratado = false
-	custo_fixo_dia = CUSTO_FIXO_BASE
+	custo_fixo_dia = CUSTO_FIXO_BASE_DIA1
 	expediente_aberto = true
 	expediente_encerrado = false
 	_fim_do_dia_processado = false
