@@ -14,6 +14,7 @@ const CaminhaoScript = preload("res://scripts/caminhao_entrega.gd")
 const PortaAutomaticaScript = preload("res://scripts/porta_automatica.gd")
 const SuporteCestinhasScript = preload("res://scripts/suporte_cestinhas.gd")
 const RepositorScript = preload("res://scripts/repositor.gd")
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
 const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
 
@@ -110,10 +111,12 @@ var _game_manager = null
 var _timer_clientes: Timer
 var _jogador = null
 var _repositor: Node3D = null
+var _gerenciador_audio: GerenciadorAudioScript = null
 
 
 func _ready() -> void:
 	_criar_game_manager()
+	_criar_gerenciador_audio()
 	_criar_ambiente()
 	_criar_luz()
 	_criar_chao()
@@ -664,6 +667,12 @@ func _criar_game_manager() -> void:
 	add_child(_game_manager)
 
 
+func _criar_gerenciador_audio() -> void:
+	_gerenciador_audio = GerenciadorAudioScript.new()
+	_gerenciador_audio.name = "GerenciadorAudio"
+	add_child(_gerenciador_audio)
+
+
 func _criar_caixa_registradora() -> void:
 	var caixa_registradora = CaixaRegistradoraScript.new()
 	caixa_registradora.name = "CaixaRegistradora"
@@ -909,7 +918,7 @@ func _criar_interface(jogador) -> void:
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F9: reiniciar save  |  ESC: liberar mouse"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F8: mutar áudio  |  F9: reiniciar save  |  ESC: liberar mouse"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)

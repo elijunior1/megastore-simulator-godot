@@ -4,6 +4,7 @@ extends StaticBody3D
 ## numérico) ou Dinheiro (cálculo de troco) e operador automático.
 
 const CaixaUIScript = preload("res://ui/caixa_ui.gd")
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
 const TAMANHO_BALCAO = Vector3(1.8, 1.0, 0.8)
 const TAMANHO_REGISTRADORA = Vector3(0.55, 0.35, 0.45)
@@ -153,6 +154,7 @@ func _atender_cliente_operador(cliente) -> void:
 			gm.adicionar_dinheiro(total)
 			if gm.has_method("registrar_cliente_atendido"):
 				gm.registrar_cliente_atendido()
+		_tocar_som_dinheiro()
 	remover_da_fila(cliente)
 	cliente.iniciar_saida()
 	_cliente_operador = null
@@ -318,6 +320,7 @@ func cobrar() -> bool:
 
 	remover_da_fila(cliente)
 	cliente.iniciar_saida()
+	_tocar_som_dinheiro()
 	return true
 
 
@@ -425,6 +428,7 @@ func abrir_atendimento(player_ref: Node) -> bool:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _ui != null:
 		_ui.visible = true
+	_tocar_som_bipe_caixa()
 	return true
 
 
@@ -630,9 +634,31 @@ func _finalizar_atendimento() -> void:
 
 	remover_da_fila(cliente)
 	cliente.iniciar_saida()
+	_tocar_som_dinheiro()
 	fechar_atendimento()
 
 
 func _definir_status(texto: String) -> void:
 	if _ui != null:
 		_ui.definir_status(texto)
+
+
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_som_bipe_caixa() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_bipe_caixa()
+
+
+func _tocar_som_dinheiro() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_dinheiro()

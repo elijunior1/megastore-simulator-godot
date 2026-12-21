@@ -4,6 +4,7 @@ extends Node3D
 ## (jogador ou cliente) se aproxima. Geometria leve, sem sombras dinâmicas.
 
 const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
 @export var largura_vao: float = 4.0
 @export var altura_vao: float = 2.8
@@ -23,6 +24,7 @@ var _deslocamento_abertura: float = 1.9
 var _x_esquerda_fechada: float = -1.0
 var _x_direita_fechada: float = 1.0
 var _material_moldura: StandardMaterial3D
+var _sensor_ocupado_anterior: bool = false
 
 
 func _ready() -> void:
@@ -48,6 +50,9 @@ func _physics_process(delta: float) -> void:
 	if area_sensor == null:
 		return
 	var tem_pessoa: bool = _ha_character_body_no_sensor()
+	if tem_pessoa and not _sensor_ocupado_anterior:
+		_tocar_som_porta()
+	_sensor_ocupado_anterior = tem_pessoa
 	var alvo: float = 1.0 if tem_pessoa else 0.0
 	if is_equal_approx(abertura, alvo):
 		return
@@ -141,3 +146,18 @@ func _criar_sensor() -> void:
 	colisao_sensor.name = "ColisaoSensor"
 	colisao_sensor.shape = forma_sensor
 	area_sensor.add_child(colisao_sensor)
+
+
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_som_porta() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_porta()

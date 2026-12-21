@@ -9,6 +9,7 @@ extends StaticBody3D
 
 const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
 const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
 const TAMANHO_ESTRUTURA = Vector3(1.5, 1.8, 0.5)
 const TAMANHO_GELADEIRA = Vector3(1.4, 2.1, 0.65)
@@ -399,6 +400,7 @@ func adicionar_produto_no_nivel(indice_nivel: int, nome: String, categoria_caixa
 	_atualizar_produtos_nivel(indice_nivel)
 	_atualizar_label()
 	_abrir_loja_se_preparacao()
+	_tocar_som_abastecer()
 	return true
 
 
@@ -1004,3 +1006,18 @@ func _cor_do_produto(nome: String) -> Color:
 		return Color(0.65, 0.65, 0.65)
 	var indice: int = abs(nome_normalizado.hash()) % CORES_PRODUTO.size()
 	return CORES_PRODUTO[indice]
+
+
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_som_abastecer() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_abastecer()

@@ -19,6 +19,7 @@ signal preco_alterado(nome: String, delta: float)
 
 const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
 const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
 const TEXTO_ABA_COMPRAS: String = "🛒 Compras"
 const TEXTO_ABA_PRECOS: String = "🏷️ Gestão de Preços"
@@ -854,55 +855,83 @@ func _criar_rodape_encerrar_dia() -> PanelContainer:
 # Handlers internos dos controles (apenas emitem os sinais para o controlador)
 # ---------------------------------------------------------------------------
 
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_clique_ui() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_clique_ui()
+
+
 func _ao_pressionar_fechar() -> void:
+	_tocar_clique_ui()
 	fechar_solicitado.emit()
 
 
 func _ao_pressionar_aba(indice: int) -> void:
+	_tocar_clique_ui()
 	tela_selecionada.emit(indice)
 
 
 func _ao_pressionar_filtro(categoria: String) -> void:
+	_tocar_clique_ui()
 	filtro_selecionado.emit(categoria)
 
 
 func _ao_pressionar_quantidade(nome: String, delta: int) -> void:
+	_tocar_clique_ui()
 	quantidade_pedido_alterada.emit(nome, delta)
 
 
 func _ao_pressionar_adicionar(nome: String) -> void:
+	_tocar_clique_ui()
 	produto_adicionado_ao_carrinho.emit(nome)
 
 
 func _ao_pressionar_comprar_carrinho() -> void:
+	_tocar_clique_ui()
 	compra_carrinho_solicitada.emit()
 
 
 func _ao_pressionar_limpar_carrinho() -> void:
+	_tocar_clique_ui()
 	limpeza_carrinho_solicitada.emit()
 
 
 func _ao_pressionar_comprar_prateleira() -> void:
+	_tocar_clique_ui()
 	compra_prateleira_solicitada.emit()
 
 
 func _ao_pressionar_comprar_geladeira() -> void:
+	_tocar_clique_ui()
 	compra_geladeira_solicitada.emit()
 
 
 func _ao_pressionar_contratar_repositor() -> void:
+	_tocar_clique_ui()
 	contrato_repositor_solicitado.emit()
 
 
 func _ao_pressionar_contratar_operador() -> void:
+	_tocar_clique_ui()
 	contrato_operador_solicitado.emit()
 
 
 func _ao_pressionar_encerrar_dia() -> void:
+	_tocar_clique_ui()
 	encerramento_dia_solicitado.emit()
 
 
 func _ao_pressionar_preco(nome: String, delta: float) -> void:
+	_tocar_clique_ui()
 	preco_alterado.emit(nome, delta)
 
 

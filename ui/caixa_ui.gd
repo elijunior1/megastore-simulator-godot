@@ -16,6 +16,7 @@ signal confirmar_dinheiro_solicitado
 
 const ALTURA_MAXIMA_LISTA_ITENS: float = 110.0
 const ALTURA_LINHA_ITEM: float = 20.0
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
 # Gaveta de dinheiro: fileira superior de cédulas e fileira inferior de moedas.
 const VALORES_CEDULAS: Array[float] = [2.0, 5.0, 10.0, 20.0, 50.0]
@@ -377,27 +378,48 @@ func _montar_secao_dinheiro(coluna: VBoxContainer) -> void:
 # Handlers internos dos controles (apenas emitem os sinais para o controlador)
 # ---------------------------------------------------------------------------
 
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_clique_ui() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_clique_ui()
+
+
 func _ao_pressionar_sair() -> void:
+	_tocar_clique_ui()
 	fechar_solicitado.emit()
 
 
 func _ao_pressionar_digito(digito: String) -> void:
+	_tocar_clique_ui()
 	digito_pressionado.emit(digito)
 
 
 func _ao_pressionar_virgula() -> void:
+	_tocar_clique_ui()
 	virgula_pressionada.emit()
 
 
 func _ao_pressionar_limpar() -> void:
+	_tocar_clique_ui()
 	limpar_cartao_solicitado.emit()
 
 
 func _ao_pressionar_confirmar_cartao() -> void:
+	_tocar_clique_ui()
 	confirmar_cartao_solicitado.emit()
 
 
 func _ao_pressionar_valor(valor: float) -> void:
+	_tocar_clique_ui()
 	valor_gaveta_adicionado.emit(valor)
 
 
@@ -408,16 +430,19 @@ func _ao_clique_gaveta(evento: InputEvent, valor: float) -> void:
 	var clique: InputEventMouseButton = evento as InputEventMouseButton
 	if not clique.pressed or clique.button_index != MOUSE_BUTTON_RIGHT:
 		return
+	_tocar_clique_ui()
 	valor_gaveta_subtraido.emit(valor)
 	if is_inside_tree():
 		get_viewport().set_input_as_handled()
 
 
 func _ao_pressionar_zerar_troco() -> void:
+	_tocar_clique_ui()
 	zerar_troco_solicitado.emit()
 
 
 func _ao_pressionar_confirmar_dinheiro() -> void:
+	_tocar_clique_ui()
 	confirmar_dinheiro_solicitado.emit()
 
 

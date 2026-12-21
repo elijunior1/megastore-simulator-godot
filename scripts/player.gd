@@ -4,6 +4,8 @@ extends CharacterBody3D
 
 signal prompt_atualizado(texto: String)
 
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
+
 const VELOCIDADE_CAMINHADA = 4.0
 const VELOCIDADE_CORRIDA = 6.5
 const ACELERACAO = 12.0
@@ -273,6 +275,7 @@ func _interagir() -> void:
 			caixa_na_mao.pegar(ponto_mao)
 			if raycast != null:
 				raycast.add_exception(caixa_na_mao)
+			_tocar_som_abastecer()
 	else:
 		# Transfere uma unidade da caixa para o nível específico na mira.
 		_tentar_abastecer_com_caixa()
@@ -348,6 +351,7 @@ func _soltar_caixa() -> void:
 	caixa.global_position = ponto_mao.global_position + frente * 0.35
 	caixa.linear_velocity = frente * 1.2
 	caixa.angular_velocity = Vector3.ZERO
+	_tocar_som_abastecer()
 
 	_atualizar_prompt()
 
@@ -361,6 +365,7 @@ func _descartar_caixa_vazia() -> void:
 	if raycast != null:
 		raycast.remove_exception(caixa)
 	caixa.queue_free()
+	_tocar_som_abastecer()
 	_atualizar_prompt()
 
 
@@ -624,3 +629,18 @@ func _eh_movel_estoque(alvo: Variant) -> bool:
 	if objeto == null:
 		return false
 	return objeto.is_in_group("prateleira") or objeto.is_in_group("geladeira")
+
+
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_som_abastecer() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_abastecer()

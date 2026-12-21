@@ -5,6 +5,7 @@ extends Node3D
 
 const CaixaEntregaScript = preload("res://scripts/caixa_entrega.gd")
 const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
 enum Estado { OCULTO, CHEGANDO, ABRINDO_PORTA, PEGANDO_CAIXAS, INDO_DESCARGA, VOLTANDO_BAU, FECHANDO_E_SAINDO }
 
@@ -242,6 +243,7 @@ func _processar_chegando(delta: float) -> void:
 	var abs_dist: float = absf(distancia)
 	if abs_dist <= 0.02:
 		position.x = ponto_parada.x
+		_tocar_som_buzina()
 		_mudar_estado(Estado.ABRINDO_PORTA)
 		return
 	var direcao: float = signf(distancia)
@@ -706,3 +708,18 @@ func _montar_entregador() -> void:
 		var caixa_visual: MeshInstance3D = _criar_box(_entregador, "CaixaMao%d" % (i + 1), Vector3(0.34, 0.26, 0.34), Vector3(x_caixa, 1.02, -0.34), Color(0.72, 0.52, 0.3))
 		caixa_visual.visible = false
 		_caixas_maos.append(caixa_visual)
+
+
+func _obter_gerenciador_audio() -> GerenciadorAudioScript:
+	if not is_inside_tree():
+		return null
+	var no: Node = get_tree().get_first_node_in_group("gerenciador_audio")
+	if no == null:
+		return null
+	return no as GerenciadorAudioScript
+
+
+func _tocar_som_buzina() -> void:
+	var audio: GerenciadorAudioScript = _obter_gerenciador_audio()
+	if audio != null:
+		audio.tocar_buzina_caminhao()
