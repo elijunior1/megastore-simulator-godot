@@ -61,6 +61,7 @@ var cliente_atual = null
 
 var _fila: Array = []
 var _game_manager = null
+var _ponto_saida_atendimento: Vector3 = Vector3.ZERO
 var _operador_npc: Node3D = null
 var _cliente_operador = null
 var _tempo_operador: float = 0.0
@@ -98,9 +99,12 @@ var _label_status: Label
 
 func _ready() -> void:
 	add_to_group("caixa")
+	collision_layer = 1
+	collision_mask = 1
 	_garantir_estrutura()
 	_garantir_colisao()
 	_montar_interface()
+	atualizar_pontos_atendimento()
 
 
 func _process(delta: float) -> void:
@@ -241,26 +245,33 @@ func _garantir_estrutura() -> void:
 
 
 func _garantir_colisao() -> void:
-	for filho in get_children():
-		if filho is CollisionShape3D:
-			return
-
-	var colisao_balcao := CollisionShape3D.new()
-	colisao_balcao.name = "ColisaoBalcao"
-	var forma_balcao := BoxShape3D.new()
+	# Balcão sólido: uma caixa de colisão cobrindo toda a largura e profundidade.
+	var colisao_balcao: CollisionShape3D = get_node_or_null("ColisaoBalcao") as CollisionShape3D
+	if colisao_balcao == null:
+		colisao_balcao = CollisionShape3D.new()
+		colisao_balcao.name = "ColisaoBalcao"
+		add_child(colisao_balcao)
+	var forma_balcao: BoxShape3D = colisao_balcao.shape as BoxShape3D
+	if forma_balcao == null:
+		forma_balcao = BoxShape3D.new()
+		colisao_balcao.shape = forma_balcao
 	forma_balcao.size = TAMANHO_BALCAO
-	colisao_balcao.shape = forma_balcao
 	colisao_balcao.position = Vector3(0.0, TAMANHO_BALCAO.y * 0.5, 0.0)
-	add_child(colisao_balcao)
+	colisao_balcao.disabled = false
 
 	# Ajuda o raio de interação do jogador a atingir o balcão mesmo mirando na registradora.
-	var colisao_registradora := CollisionShape3D.new()
-	colisao_registradora.name = "ColisaoRegistradora"
-	var forma_registradora := BoxShape3D.new()
+	var colisao_registradora: CollisionShape3D = get_node_or_null("ColisaoRegistradora") as CollisionShape3D
+	if colisao_registradora == null:
+		colisao_registradora = CollisionShape3D.new()
+		colisao_registradora.name = "ColisaoRegistradora"
+		add_child(colisao_registradora)
+	var forma_registradora: BoxShape3D = colisao_registradora.shape as BoxShape3D
+	if forma_registradora == null:
+		forma_registradora = BoxShape3D.new()
+		colisao_registradora.shape = forma_registradora
 	forma_registradora.size = Vector3(0.6, 0.55, 0.5)
-	colisao_registradora.shape = forma_registradora
 	colisao_registradora.position = Vector3(0.0, TAMANHO_BALCAO.y + 0.225, 0.0)
-	add_child(colisao_registradora)
+	colisao_registradora.disabled = false
 
 
 func _criar_material(cor: Color) -> StandardMaterial3D:
@@ -301,13 +312,32 @@ func remover_da_fila(cliente) -> void:
 
 
 func posicao_na_fila(indice: int) -> Vector3:
-	var i: int = maxi(indice, 0)
-	var posicao_local := Vector3(0.0, 0.0, POSICAO_FRENTE_LOCAL.z + float(i) * ESPACO_FILA)
-	return to_global(posicao_local)
+	return obter_ponto_fila(indice)
+
+
+## Ponto global de espera na fila, calculado a partir da posição e rotação
+## atuais do balcão (global_transform), indexado a partir de 0 (frente).
+func obter_ponto_fila(indice_fila: int) -> Vector3:
+	var i: int = maxi(indice_fila, 0)
+	var ponto_local: Vector3 = Vector3(0.0, 0.0, POSICAO_FRENTE_LOCAL.z + float(i) * ESPACO_FILA)
+	return global_transform.origin + global_transform.basis * ponto_local
+
+
+## Ponto global ao lado da frente do balcão para o cliente sair após o
+## atendimento sem atravessar o móvel, acompanhando posição e rotação atuais.
+func obter_ponto_saida_caixa() -> Vector3:
+	var lateral: float = TAMANHO_BALCAO.x * 0.5 + 0.85
+	var ponto_local: Vector3 = Vector3(lateral, 0.0, POSICAO_FRENTE_LOCAL.z)
+	return global_transform.origin + global_transform.basis * ponto_local
+
+
+## Recalcula os pontos de atendimento após o jogador mover ou girar o caixa.
+func atualizar_pontos_atendimento() -> void:
+	_ponto_saida_atendimento = obter_ponto_saida_caixa()
 
 
 func ponto_aproximacao() -> Vector3:
-	return to_global(PONTO_APROXIMACAO_LOCAL)
+	return global_transform.origin + global_transform.basis * PONTO_APROXIMACAO_LOCAL
 
 
 func pode_cobrar() -> bool:

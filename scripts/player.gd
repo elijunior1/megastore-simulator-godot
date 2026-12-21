@@ -13,6 +13,9 @@ const ALCANCE_INTERACAO = 2.5
 const ALTURA_CAMERA = 1.6
 const LIMITE_PITCH = 1.45
 const INTERVALO_ABASTECIMENTO: float = 0.12
+const DISTANCIA_POSICIONAMENTO_MOVEL: float = 2.2
+const PASSO_GRADE_MOVEL: float = 0.5
+const LIMITE_PAREDE_INTERNA: float = 9.8
 
 var camera: Camera3D
 var raycast: RayCast3D
@@ -21,16 +24,22 @@ var ponto_mao: Node3D
 # Sem tipagem estática: o objeto é uma caixa (RigidBody3D) acessada por duck typing.
 var caixa_na_mao = null
 
+## Também sem tipagem estática: pode ser uma prateleira, geladeira ou o caixa.
+var movel_sendo_movido: Node3D = null
+
 ## Enquanto true (usando o computador), o jogador não anda, não gira a câmera nem interage.
 var bloqueado: bool = false
 
 var _pitch: float = 0.0
 var _prompt_atual: String = ""
 var _tempo_recarga_e: float = 0.0
+var _camada_colisao_original_movel: int = 1
 
 
 ## Liga/desliga o bloqueio do jogador (usado pela interface do computador).
 func definir_bloqueado(valor: bool) -> void:
+	if valor and movel_sendo_movido != null:
+		_confirmar_movimento_movel()
 	bloqueado = valor
 	if bloqueado:
 		velocity.x = 0.0
@@ -105,6 +114,7 @@ func _physics_process(delta: float) -> void:
 		_mover(delta)
 	move_and_slide()
 	_processar_abastecimento_continuo(delta)
+	_atualizar_movel_em_movimento()
 	_atualizar_prompt()
 
 
@@ -154,6 +164,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 
+	if movel_sendo_movido != null:
+		if event is InputEventMouseButton:
+			var botao_movel: InputEventMouseButton = event as InputEventMouseButton
+			if botao_movel.pressed:
+				if botao_movel.button_index == MOUSE_BUTTON_LEFT:
+					_confirmar_movimento_movel()
+				elif botao_movel.button_index == MOUSE_BUTTON_RIGHT:
+					_girar_movel_em_movimento()
+			return
+		if event is InputEventKey:
+			var tecla_evento_movel: InputEventKey = event as InputEventKey
+			if not tecla_evento_movel.pressed or tecla_evento_movel.echo:
+				return
+			var tecla_movel: int = tecla_evento_movel.keycode
+			if tecla_movel == 0:
+				tecla_movel = tecla_evento_movel.physical_keycode
+			if tecla_movel == KEY_E or tecla_movel == KEY_M:
+				_confirmar_movimento_movel()
+			elif tecla_movel == KEY_R:
+				_girar_movel_em_movimento()
+			return
+		return
+
 	if event is InputEventMouseButton:
 		var botao: InputEventMouseButton = event as InputEventMouseButton
 		if botao.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -173,6 +206,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_interagir()
 			KEY_G:
 				_soltar_caixa()
+			KEY_M:
+				_tentar_iniciar_movimento_movel()
 
 
 func _alvo_na_mira():
@@ -213,6 +248,9 @@ func _obter_categoria_caixa() -> String:
 
 func _interagir() -> void:
 	if bloqueado:
+		return
+	if movel_sendo_movido != null:
+		_confirmar_movimento_movel()
 		return
 	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
 		caixa_na_mao = null
@@ -326,8 +364,158 @@ func _descartar_caixa_vazia() -> void:
 	_atualizar_prompt()
 
 
+func _atualizar_movel_em_movimento() -> void:
+	if movel_sendo_movido == null:
+		return
+	if not is_instance_valid(movel_sendo_movido):
+		movel_sendo_movido = null
+		return
+	_posicionar_movel_em_movimento()
+
+
+func _obter_movel_movivel(alvo: Variant) -> Node3D:
+	if alvo == null:
+		return null
+	var objeto: Object = alvo as Object
+	if objeto == null:
+		return null
+	if objeto.has_method("obter_movel_pai"):
+		var pai_variant: Variant = objeto.call("obter_movel_pai")
+		if pai_variant is Node3D:
+			return pai_variant as Node3D
+	if not (objeto is Node3D):
+		return null
+	var no: Node3D = objeto as Node3D
+	if no.is_in_group("prateleira") or no.is_in_group("geladeira") or no.is_in_group("caixa"):
+		return no
+	return null
+
+
+func _tentar_iniciar_movimento_movel() -> void:
+	if bloqueado or movel_sendo_movido != null:
+		return
+	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
+		caixa_na_mao = null
+	if caixa_na_mao != null:
+		return
+	var alvo: Variant = _alvo_na_mira()
+	var movel: Node3D = _obter_movel_movivel(alvo)
+	if movel == null:
+		return
+	_iniciar_movimento_movel(movel)
+
+
+func _iniciar_movimento_movel(movel: Node3D) -> void:
+	if movel == null or not is_instance_valid(movel):
+		return
+	var corpo: CollisionObject3D = movel as CollisionObject3D
+	if corpo == null:
+		return
+	movel_sendo_movido = movel
+	_camada_colisao_original_movel = corpo.collision_layer
+	corpo.collision_layer = 0
+	_aplicar_transparencia_movel(movel, true)
+	_posicionar_movel_em_movimento()
+	_atualizar_prompt()
+
+
+func _girar_movel_em_movimento() -> void:
+	if movel_sendo_movido == null or not is_instance_valid(movel_sendo_movido):
+		movel_sendo_movido = null
+		return
+	movel_sendo_movido.rotate_y(deg_to_rad(90.0))
+	_posicionar_movel_em_movimento()
+
+
+func _confirmar_movimento_movel() -> void:
+	if movel_sendo_movido == null or not is_instance_valid(movel_sendo_movido):
+		movel_sendo_movido = null
+		_atualizar_prompt()
+		return
+	var movel: Node3D = movel_sendo_movido
+	movel_sendo_movido = null
+	var corpo: CollisionObject3D = movel as CollisionObject3D
+	if corpo != null:
+		corpo.collision_layer = _camada_colisao_original_movel
+	_camada_colisao_original_movel = 1
+	_aplicar_transparencia_movel(movel, false)
+	if movel.is_in_group("caixa") and movel.has_method("atualizar_pontos_atendimento"):
+		movel.call("atualizar_pontos_atendimento")
+	var gm: Node = get_tree().get_first_node_in_group("game_manager")
+	if gm != null and gm.has_method("salvar_jogo"):
+		gm.call("salvar_jogo")
+	_atualizar_prompt()
+
+
+func _obter_extensao_movel(movel: Node3D) -> Vector2:
+	var meia_largura: float = 0.75
+	var meia_profundidade: float = 0.25
+	if movel.is_in_group("caixa"):
+		meia_largura = 0.9
+		meia_profundidade = 0.4
+	elif movel.is_in_group("geladeira"):
+		meia_largura = 0.7
+		meia_profundidade = 0.325
+	var rotacao: float = movel.rotation.y
+	var cosseno: float = absf(cos(rotacao))
+	var seno: float = absf(sin(rotacao))
+	return Vector2(
+		cosseno * meia_largura + seno * meia_profundidade,
+		seno * meia_largura + cosseno * meia_profundidade
+	)
+
+
+func _posicionar_movel_em_movimento() -> void:
+	if movel_sendo_movido == null or not is_instance_valid(movel_sendo_movido):
+		return
+	var frente: Vector3 = -global_transform.basis.z
+	frente.y = 0.0
+	if frente.length_squared() < 0.0001:
+		frente = Vector3(0.0, 0.0, -1.0)
+	frente = frente.normalized()
+	var posicao: Vector3 = global_position + frente * DISTANCIA_POSICIONAMENTO_MOVEL
+	posicao.y = 0.0
+	posicao.x = snappedf(posicao.x, PASSO_GRADE_MOVEL)
+	posicao.z = snappedf(posicao.z, PASSO_GRADE_MOVEL)
+	var extensao: Vector2 = _obter_extensao_movel(movel_sendo_movido)
+	var min_x: float = -LIMITE_PAREDE_INTERNA + extensao.x
+	var max_x: float = LIMITE_PAREDE_INTERNA - extensao.x
+	var min_z: float = -LIMITE_PAREDE_INTERNA + extensao.y
+	var max_z: float = LIMITE_PAREDE_INTERNA - extensao.y
+	var min_x_grade: float = ceilf(min_x / PASSO_GRADE_MOVEL) * PASSO_GRADE_MOVEL
+	var max_x_grade: float = floorf(max_x / PASSO_GRADE_MOVEL) * PASSO_GRADE_MOVEL
+	var min_z_grade: float = ceilf(min_z / PASSO_GRADE_MOVEL) * PASSO_GRADE_MOVEL
+	var max_z_grade: float = floorf(max_z / PASSO_GRADE_MOVEL) * PASSO_GRADE_MOVEL
+	if min_x_grade > max_x_grade:
+		min_x_grade = clampf(0.0, min_x, max_x)
+		max_x_grade = min_x_grade
+	if min_z_grade > max_z_grade:
+		min_z_grade = clampf(0.0, min_z, max_z)
+		max_z_grade = min_z_grade
+	posicao.x = clampf(posicao.x, min_x_grade, max_x_grade)
+	posicao.z = clampf(posicao.z, min_z_grade, max_z_grade)
+	movel_sendo_movido.global_position = posicao
+
+
+func _aplicar_transparencia_movel(no: Node3D, ativo: bool) -> void:
+	if no == null:
+		return
+	if no is GeometryInstance3D:
+		var geometria: GeometryInstance3D = no as GeometryInstance3D
+		geometria.transparency = 0.35 if ativo else 0.0
+	for filho in no.get_children():
+		if filho is Node3D:
+			var filho_3d: Node3D = filho as Node3D
+			_aplicar_transparencia_movel(filho_3d, ativo)
+
+
 func _atualizar_prompt() -> void:
 	if bloqueado:
+		return
+	if movel_sendo_movido != null and not is_instance_valid(movel_sendo_movido):
+		movel_sendo_movido = null
+	if movel_sendo_movido != null:
+		_definir_prompt("[R] Girar  |  [E/Clique/M] Confirmar")
 		return
 	if caixa_na_mao != null and not is_instance_valid(caixa_na_mao):
 		caixa_na_mao = null
@@ -367,6 +555,18 @@ func _atualizar_prompt() -> void:
 		else:
 			texto = "[G] Soltar Caixa"
 
+	if caixa_na_mao == null:
+		var movel_movivel: Node3D = _obter_movel_movivel(alvo)
+		if movel_movivel != null:
+			if texto.is_empty():
+				texto = "[M] Mover Móvel"
+			else:
+				texto += "  |  [M] Mover Móvel"
+
+	_definir_prompt(texto)
+
+
+func _definir_prompt(texto: String) -> void:
 	if texto != _prompt_atual:
 		_prompt_atual = texto
 		prompt_atualizado.emit(texto)

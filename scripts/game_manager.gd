@@ -54,6 +54,11 @@ var estoques_salvos: Array = []
 var geladeiras_compradas_salvas: int = 0
 var estoques_geladeiras_salvos: Array = []
 var fila_proximo_dia_salva: Array = []
+# Layout personalizado dos móveis: posição (x, y, z) e rotação em Y.
+var layout_prateleiras_salvo: Array = []
+var layout_geladeiras_salvo: Array = []
+var caixa_registradora_salvo: Dictionary = {}
+var tem_layout_moveis_salvo: bool = false
 
 var _resumo_aberto: bool = false
 var _fim_do_dia_processado: bool = false
@@ -233,15 +238,25 @@ func salvar_jogo() -> bool:
 
 	var estoque_prateleiras: Array = []
 	var estoque_geladeiras: Array = []
+	var layout_prateleiras: Array = []
+	var layout_geladeiras: Array = []
+	var layout_caixa: Dictionary = {}
 	var fila_proximo_dia: Array = []
 	var caminhao: Node = null
 	if is_inside_tree():
 		for prateleira in get_tree().get_nodes_in_group("prateleira"):
 			if prateleira.has_method("obter_estado_salvamento"):
 				estoque_prateleiras.append(prateleira.obter_estado_salvamento())
+			if prateleira is Node3D:
+				layout_prateleiras.append(_empacotar_transform_movel(prateleira as Node3D))
 		for geladeira in get_tree().get_nodes_in_group("geladeira"):
 			if geladeira.has_method("obter_estado_salvamento"):
 				estoque_geladeiras.append(geladeira.obter_estado_salvamento())
+			if geladeira is Node3D:
+				layout_geladeiras.append(_empacotar_transform_movel(geladeira as Node3D))
+		var caixa_no: Node = get_tree().get_first_node_in_group("caixa")
+		if caixa_no is Node3D:
+			layout_caixa = _empacotar_transform_movel(caixa_no as Node3D)
 		caminhao = get_tree().get_first_node_in_group("caminhao_entrega")
 	if caminhao != null and caminhao.has_method("obter_fila_proximo_dia_para_save"):
 		var fila_variant: Variant = caminhao.call("obter_fila_proximo_dia_para_save")
@@ -250,6 +265,10 @@ func salvar_jogo() -> bool:
 	else:
 		fila_proximo_dia = fila_proximo_dia_salva.duplicate(true)
 	fila_proximo_dia_salva = fila_proximo_dia.duplicate(true)
+	layout_prateleiras_salvo = layout_prateleiras.duplicate(true)
+	layout_geladeiras_salvo = layout_geladeiras.duplicate(true)
+	caixa_registradora_salvo = layout_caixa.duplicate(true)
+	tem_layout_moveis_salvo = true
 
 	var dados: Dictionary = {
 		"dinheiro": dinheiro,
@@ -265,6 +284,9 @@ func salvar_jogo() -> bool:
 		"estoque_prateleiras": estoque_prateleiras,
 		"geladeiras_compradas": clampi(geladeiras_compradas, 0, MAX_GELADEIRAS_TOTAL),
 		"estoque_geladeiras": estoque_geladeiras,
+		"layout_prateleiras": layout_prateleiras,
+		"layout_geladeiras": layout_geladeiras,
+		"caixa_registradora": layout_caixa,
 		"operador_contratado": operador_contratado,
 		"repositor_contratado": repositor_contratado,
 		"fila_proximo_dia": fila_proximo_dia,
@@ -277,6 +299,29 @@ func salvar_jogo() -> bool:
 	arquivo.store_string(JSON.stringify(dados, "\t"))
 	arquivo.close()
 	return true
+
+
+func _empacotar_transform_movel(movel: Node3D) -> Dictionary:
+	return {
+		"x": movel.position.x,
+		"y": movel.position.y,
+		"z": movel.position.z,
+		"rotation_y": movel.rotation.y,
+	}
+
+
+func _interpretar_transform_movel(item_variant: Variant) -> Dictionary:
+	if typeof(item_variant) != TYPE_DICTIONARY:
+		return {}
+	var item: Dictionary = item_variant as Dictionary
+	if not item.has("x") or not item.has("y") or not item.has("z"):
+		return {}
+	return {
+		"x": float(item.get("x", 0.0)),
+		"y": float(item.get("y", 0.0)),
+		"z": float(item.get("z", 0.0)),
+		"rotation_y": float(item.get("rotation_y", 0.0)),
+	}
 
 
 func carregar_jogo() -> bool:
@@ -337,6 +382,30 @@ func carregar_jogo() -> bool:
 		for item in (estoque_geladeiras_bruto as Array):
 			if typeof(item) == TYPE_DICTIONARY:
 				estoques_geladeiras_salvos.append(_interpretar_item_estoque(item as Dictionary))
+
+	layout_prateleiras_salvo = []
+	var layout_prateleiras_bruto: Variant = dados.get("layout_prateleiras", null)
+	if typeof(layout_prateleiras_bruto) == TYPE_ARRAY:
+		for item_layout in (layout_prateleiras_bruto as Array):
+			var transform_lido: Dictionary = _interpretar_transform_movel(item_layout)
+			if not transform_lido.is_empty():
+				layout_prateleiras_salvo.append(transform_lido)
+	layout_geladeiras_salvo = []
+	var layout_geladeiras_bruto: Variant = dados.get("layout_geladeiras", null)
+	if typeof(layout_geladeiras_bruto) == TYPE_ARRAY:
+		for item_layout_geladeira in (layout_geladeiras_bruto as Array):
+			var transform_geladeira: Dictionary = _interpretar_transform_movel(item_layout_geladeira)
+			if not transform_geladeira.is_empty():
+				layout_geladeiras_salvo.append(transform_geladeira)
+	caixa_registradora_salvo = {}
+	var caixa_registradora_bruto: Variant = dados.get("caixa_registradora", null)
+	if typeof(caixa_registradora_bruto) == TYPE_DICTIONARY:
+		caixa_registradora_salvo = _interpretar_transform_movel(caixa_registradora_bruto)
+	tem_layout_moveis_salvo = (
+		dados.has("layout_prateleiras")
+		or dados.has("layout_geladeiras")
+		or dados.has("caixa_registradora")
+	)
 
 	if dados.has("loja_aberta"):
 		loja_aberta = bool(dados.get("loja_aberta", false))
@@ -448,6 +517,10 @@ func reiniciar_save() -> void:
 	geladeiras_compradas_salvas = 0
 	estoques_geladeiras_salvos = []
 	fila_proximo_dia_salva = []
+	layout_prateleiras_salvo = []
+	layout_geladeiras_salvo = []
+	caixa_registradora_salvo = {}
+	tem_layout_moveis_salvo = false
 	_tempo_aviso = 0.0
 	if _canvas_aviso != null:
 		_canvas_aviso.visible = false

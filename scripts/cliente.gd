@@ -7,6 +7,10 @@ const TexturasProcedurais = preload("res://scripts/texturas_procedurais.gd")
 enum Estado { PEGANDO_CESTINHA, INDO_PRATELEIRA, INDO_CAIXA, AGUARDANDO_CAIXA, SEM_ESTOQUE, DEVOLVENDO_CESTINHA, SAINDO }
 
 const VELOCIDADE = 2.4
+const GRAVIDADE: float = 9.8
+const CAMADA_MOVEIS_CAIXA: int = 1
+const TEMPO_DESVIO_LATERAL: float = 0.7
+const INTERVALO_BLOQUEIO_DESVIO: float = 0.55
 const ALCANCE_PRATELEIRA = 1.5
 const TOLERANCIA_CHEGADA = 0.2
 const TOLERANCIA_CORREDOR = 0.25
@@ -92,6 +96,14 @@ var _tempo_sem_estoque: float = 0.0
 var _visitas_prateleira: int = 0
 var _caminho_entrada: Array[Vector3] = []
 var _caminho_saida: Array[Vector3] = []
+var _tem_saida_caixa: bool = false
+var _ponto_saida_caixa_atual: Vector3 = Vector3.ZERO
+var _direcao_desvio: Vector3 = Vector3.ZERO
+var _tempo_desvio: float = 0.0
+var _obstaculo_desvio_id: int = 0
+var _sinal_desvio_alternado: float = 1.0
+var _tempo_sem_progresso: float = 0.0
+var _ultimo_alvo_movimento: Vector3 = Vector3.ZERO
 var _cesta_obtida: bool = false
 var _cesta_carregada: Node3D = null
 var _produtos_cesta: Node3D = null
@@ -102,10 +114,11 @@ var _moveis_recusados: Array[int] = []
 
 func _ready() -> void:
 	add_to_group("clientes")
-	# Camada 2 e máscara 0: o cliente não bloqueia o jogador nem o raio de interação,
-	# e o movimento em linha reta não depende de colisões físicas.
+	# Camada 2: o sensor da porta e outros sistemas detectam o cliente, sem
+	# bloquear o raio do jogador (máscara 5). Máscara 1: colisão física real
+	# com paredes, chão, móveis (camada das estantes/geladeiras) e caixa.
 	collision_layer = 2
-	collision_mask = 0
+	collision_mask = CAMADA_MOVEIS_CAIXA
 	forma_pagamento = "Cartão" if randi() % 2 == 0 else "Dinheiro"
 	_montar_corpo()
 	_montar_label_reacao()
@@ -723,7 +736,7 @@ func _processar_indo_caixa(delta: float) -> void:
 			_usando_corredor = true
 		return
 
-	var alvo_fila: Vector3 = _caixa.posicao_na_fila(indice)
+	var alvo_fila: Vector3 = _obter_ponto_fila_caixa(_caixa, indice)
 	_mover_para(alvo_fila, delta)
 	if indice == 0 and _distancia_horizontal(alvo_fila) <= TOLERANCIA_CHEGADA:
 		estado = Estado.AGUARDANDO_CAIXA
@@ -743,7 +756,7 @@ func _processar_aguardando_caixa(delta: float) -> void:
 		_usando_corredor = true
 		return
 
-	_mover_para(_caixa.posicao_na_fila(0), delta)
+	_mover_para(_obter_ponto_fila_caixa(_caixa, 0), delta)
 
 
 func _entrar_em_espera_sem_estoque() -> void:
@@ -785,9 +798,31 @@ func esta_no_balcao() -> bool:
 	return estado == Estado.AGUARDANDO_CAIXA
 
 
+func _obter_ponto_fila_caixa(caixa: Variant, indice: int) -> Vector3:
+	if caixa == null or not is_instance_valid(caixa):
+		return global_position
+	var objeto: Object = caixa as Object
+	if objeto == null:
+		return global_position
+	if objeto.has_method("obter_ponto_fila"):
+		var ponto_variant: Variant = objeto.call("obter_ponto_fila", indice)
+		if typeof(ponto_variant) == TYPE_VECTOR3:
+			return ponto_variant as Vector3
+	if objeto.has_method("posicao_na_fila"):
+		var ponto_fila_variant: Variant = objeto.call("posicao_na_fila", indice)
+		if typeof(ponto_fila_variant) == TYPE_VECTOR3:
+			return ponto_fila_variant as Vector3
+	return global_position
+
+
 ## Chamado pelo caixa depois de receber o pagamento.
 func iniciar_saida() -> void:
 	if _caixa != null and is_instance_valid(_caixa):
+		if global_position.z < 10.1 and _caixa.has_method("obter_ponto_saida_caixa"):
+			var saida_variant: Variant = _caixa.call("obter_ponto_saida_caixa")
+			if typeof(saida_variant) == TYPE_VECTOR3:
+				_ponto_saida_caixa_atual = saida_variant as Vector3
+				_tem_saida_caixa = true
 		_caixa.remover_da_fila(self)
 	_caixa = null
 	_prateleira_alvo = null
@@ -814,8 +849,11 @@ func _preparar_caminho_saida() -> void:
 	# Se ainda está dentro da loja, passa pelo vão da porta; se já está na
 	# calçada, segue direto para a extremidade lateral.
 	if global_position.z < 10.1:
+		if _tem_saida_caixa:
+			_caminho_saida.append(_ponto_saida_caixa_atual)
 		_caminho_saida.append(PORTA_INTERNA)
 		_caminho_saida.append(PORTA_EXTERNA)
+	_tem_saida_caixa = false
 
 
 func _processar_devolvendo_cestinha(delta: float) -> void:
@@ -839,12 +877,157 @@ func _processar_devolvendo_cestinha(delta: float) -> void:
 
 func _mover_para(alvo: Vector3, delta: float) -> void:
 	var destino: Vector3 = Vector3(alvo.x, global_position.y, alvo.z)
-	var direcao: Vector3 = destino - global_position
-	direcao.y = 0.0
-	if direcao.length() > 0.02:
-		var angulo: float = atan2(-direcao.x, -direcao.z)
+	var delta_destino: Vector3 = destino - global_position
+	delta_destino.y = 0.0
+	var distancia: float = delta_destino.length()
+	var direcao_desejada: Vector3 = Vector3.ZERO
+	if distancia > 0.02:
+		direcao_desejada = delta_destino / distancia
+
+	if _ultimo_alvo_movimento.distance_to(alvo) > 0.5:
+		_ultimo_alvo_movimento = alvo
+		_tempo_desvio = 0.0
+		_obstaculo_desvio_id = 0
+		_tempo_sem_progresso = 0.0
+
+	var direcao_movimento: Vector3 = direcao_desejada
+	if _tempo_desvio > 0.0 and direcao_desejada.length_squared() > 0.0001:
+		_tempo_desvio = maxf(_tempo_desvio - delta, 0.0)
+		if _direcao_desvio.length_squared() > 0.0001:
+			var combinada: Vector3 = _direcao_desvio * 0.9 + direcao_desejada * 0.35
+			if combinada.length_squared() > 0.0001:
+				direcao_movimento = combinada.normalized()
+
+	if direcao_movimento.length_squared() > 0.0001:
+		var angulo: float = atan2(-direcao_movimento.x, -direcao_movimento.z)
 		rotation.y = lerp_angle(rotation.y, angulo, clampf(delta * 8.0, 0.0, 1.0))
-	global_position = global_position.move_toward(destino, VELOCIDADE * delta)
+		velocity.x = direcao_movimento.x * VELOCIDADE
+		velocity.z = direcao_movimento.z * VELOCIDADE
+	else:
+		velocity.x = 0.0
+		velocity.z = 0.0
+
+	if not is_on_floor():
+		velocity.y -= GRAVIDADE * delta
+	elif velocity.y < 0.0:
+		velocity.y = 0.0
+
+	var posicao_antes: Vector3 = global_position
+	move_and_slide()
+	_processar_colisoes_desvio(direcao_desejada)
+
+	if distancia > TOLERANCIA_CHEGADA and direcao_desejada.length_squared() > 0.0001:
+		var deslocamento: Vector3 = global_position - posicao_antes
+		deslocamento.y = 0.0
+		if deslocamento.length() < VELOCIDADE * delta * 0.2:
+			_tempo_sem_progresso += delta
+			if _tempo_sem_progresso >= INTERVALO_BLOQUEIO_DESVIO:
+				_tempo_sem_progresso = 0.0
+				_iniciar_desvio_generico(direcao_desejada)
+		else:
+			_tempo_sem_progresso = 0.0
+	else:
+		_tempo_sem_progresso = 0.0
+
+
+func _processar_colisoes_desvio(direcao_desejada: Vector3) -> void:
+	if direcao_desejada.length_squared() < 0.0001:
+		return
+	var total_colisoes: int = get_slide_collision_count()
+	for i in range(total_colisoes):
+		var colisao: KinematicCollision3D = get_slide_collision(i)
+		if colisao == null:
+			continue
+		var colisor_variant: Variant = colisao.get_collider()
+		if not (colisor_variant is Object):
+			continue
+		var colisor: Object = colisor_variant as Object
+		if _eh_obstaculo_de_moveis(colisor):
+			var obstaculo: Node3D = colisor as Node3D
+			var normal_colisao: Vector3 = colisao.get_normal()
+			_iniciar_desvio_para_obstaculo(obstaculo, normal_colisao, direcao_desejada)
+			break
+
+
+func _eh_obstaculo_de_moveis(objeto: Object) -> bool:
+	if objeto == null or not (objeto is Node3D):
+		return false
+	var no: Node3D = objeto as Node3D
+	if (
+		no.is_in_group("caixa")
+		or no.is_in_group("prateleira")
+		or no.is_in_group("geladeira")
+		or no.is_in_group("movel_estoque")
+	):
+		return true
+	var pai: Node = no.get_parent()
+	if pai is Node3D:
+		var pai_3d: Node3D = pai as Node3D
+		if pai_3d.is_in_group("prateleira") or pai_3d.is_in_group("geladeira"):
+			return true
+	return false
+
+
+func _iniciar_desvio_para_obstaculo(obstaculo: Node3D, normal_colisao: Vector3, direcao_desejada: Vector3) -> void:
+	var id_obstaculo: int = 0
+	if obstaculo != null and is_instance_valid(obstaculo):
+		id_obstaculo = obstaculo.get_instance_id()
+	# Mantém o mesmo lado de contorno enquanto o obstáculo continua bloqueando,
+	# evitando oscilar de um lado para o outro no meio da face.
+	if id_obstaculo != 0 and id_obstaculo == _obstaculo_desvio_id and _tempo_desvio > 0.0 and _direcao_desvio.length_squared() > 0.0001:
+		_tempo_desvio = maxf(_tempo_desvio, TEMPO_DESVIO_LATERAL)
+		return
+
+	var normal: Vector3 = Vector3(normal_colisao.x, 0.0, normal_colisao.z)
+	if normal.length_squared() < 0.0001:
+		if obstaculo != null and is_instance_valid(obstaculo):
+			var centro: Vector3 = Vector3(obstaculo.global_position.x, global_position.y, obstaculo.global_position.z)
+			normal = global_position - centro
+			normal.y = 0.0
+	if normal.length_squared() < 0.0001:
+		_iniciar_desvio_generico(direcao_desejada)
+		return
+	normal = normal.normalized()
+	var tangente: Vector3 = Vector3(-normal.z, 0.0, normal.x)
+	if tangente.length_squared() < 0.0001:
+		_iniciar_desvio_generico(direcao_desejada)
+		return
+	tangente = tangente.normalized()
+	var alinhamento: float = tangente.dot(direcao_desejada)
+	if absf(alinhamento) >= 0.35:
+		if alinhamento < 0.0:
+			tangente = -tangente
+	elif obstaculo != null and is_instance_valid(obstaculo):
+		var deslocamento_centro: Vector3 = global_position - obstaculo.global_position
+		deslocamento_centro.y = 0.0
+		var projecao: float = deslocamento_centro.dot(tangente)
+		if absf(projecao) >= 0.15:
+			if projecao < 0.0:
+				tangente = -tangente
+		else:
+			var direita: Vector3 = obstaculo.global_transform.basis.x
+			direita.y = 0.0
+			if direita.length_squared() < 0.0001:
+				direita = Vector3(1.0, 0.0, 0.0)
+			direita = direita.normalized()
+			if tangente.dot(direita) < 0.0:
+				tangente = -tangente
+	_direcao_desvio = tangente
+	_obstaculo_desvio_id = id_obstaculo
+	_tempo_desvio = maxf(_tempo_desvio, TEMPO_DESVIO_LATERAL)
+
+
+func _iniciar_desvio_generico(direcao_desejada: Vector3) -> void:
+	if direcao_desejada.length_squared() < 0.0001:
+		return
+	if _direcao_desvio.length_squared() > 0.0001 and _tempo_desvio > 0.0:
+		_direcao_desvio = -_direcao_desvio
+	else:
+		var perpendicular: Vector3 = Vector3(-direcao_desejada.z, 0.0, direcao_desejada.x).normalized()
+		_direcao_desvio = perpendicular * _sinal_desvio_alternado
+		_sinal_desvio_alternado = -_sinal_desvio_alternado
+	_obstaculo_desvio_id = 0
+	_tempo_desvio = TEMPO_DESVIO_LATERAL
 
 
 func _distancia_horizontal(alvo: Vector3) -> float:

@@ -582,29 +582,59 @@ func _criar_jogador() -> CharacterBody3D:
 
 func _criar_prateleiras() -> void:
 	var tem_save: bool = bool(_game_manager.save_carregado)
+	var tem_layout: bool = tem_save and bool(_game_manager.tem_layout_moveis_salvo)
+	if tem_layout:
+		var layout_salvo: Array = _game_manager.layout_prateleiras_salvo as Array
+		var quantidade_salva: int = layout_salvo.size()
+		if quantidade_salva <= 0:
+			quantidade_salva = 1
+		for i in range(quantidade_salva):
+			var prateleira_salva: PrateleiraScript = PrateleiraScript.new()
+			prateleira_salva.name = "Prateleira%d" % (i + 1)
+			if layout_salvo.is_empty():
+				prateleira_salva.position = POSICOES_PRATELEIRAS[0]
+			add_child(prateleira_salva)
+		return
+
+	if not tem_save:
+		# Novo jogo: começa com apenas 1 estante para o jogador organizar a loja.
+		var prateleira_inicial: PrateleiraScript = PrateleiraScript.new()
+		prateleira_inicial.name = "Prateleira1"
+		prateleira_inicial.position = POSICOES_PRATELEIRAS[0]
+		add_child(prateleira_inicial)
+		return
+
+	# Saves antigos sem layout de móveis: mantém as 4 prateleiras + expansão.
 	for i in range(POSICOES_PRATELEIRAS.size()):
-		var prateleira = PrateleiraScript.new()
+		var prateleira: PrateleiraScript = PrateleiraScript.new()
 		prateleira.name = "Prateleira%d" % (i + 1)
 		prateleira.position = POSICOES_PRATELEIRAS[i]
 		add_child(prateleira)
 
-	# Recria as prateleiras compradas no corredor de expansão.
-	if tem_save:
-		var quantidade_expansao: int = clampi(int(_game_manager.prateleiras_compradas_salvas), 0, POSICOES_EXPANSAO_PRATELEIRAS.size())
-		for j in range(quantidade_expansao):
-			var prateleira_exp = PrateleiraScript.new()
-			prateleira_exp.name = "Prateleira%d" % (POSICOES_PRATELEIRAS.size() + j + 1)
-			prateleira_exp.position = POSICOES_EXPANSAO_PRATELEIRAS[j]
-			prateleira_exp.rotation_degrees = Vector3(0.0, ROTACAO_EXPANSAO_GRAUS, 0.0)
-			add_child(prateleira_exp)
+	var quantidade_expansao: int = clampi(int(_game_manager.prateleiras_compradas_salvas), 0, POSICOES_EXPANSAO_PRATELEIRAS.size())
+	for j in range(quantidade_expansao):
+		var prateleira_exp: PrateleiraScript = PrateleiraScript.new()
+		prateleira_exp.name = "Prateleira%d" % (POSICOES_PRATELEIRAS.size() + j + 1)
+		prateleira_exp.position = POSICOES_EXPANSAO_PRATELEIRAS[j]
+		prateleira_exp.rotation_degrees = Vector3(0.0, ROTACAO_EXPANSAO_GRAUS, 0.0)
+		add_child(prateleira_exp)
 
 
 func _criar_geladeiras() -> void:
 	if not bool(_game_manager.save_carregado):
 		return
+	var tem_layout: bool = bool(_game_manager.tem_layout_moveis_salvo)
+	if tem_layout:
+		var layout_geladeiras: Array = _game_manager.layout_geladeiras_salvo as Array
+		for i in range(layout_geladeiras.size()):
+			var geladeira_salva: PrateleiraScript = PrateleiraScript.new()
+			geladeira_salva.tipo_movel = "geladeira"
+			geladeira_salva.name = "Geladeira%d" % (i + 1)
+			add_child(geladeira_salva)
+		return
 	var quantidade: int = clampi(int(_game_manager.geladeiras_compradas_salvas), 0, POSICOES_GELADEIRAS.size())
 	for i in range(quantidade):
-		var geladeira = PrateleiraScript.new()
+		var geladeira: PrateleiraScript = PrateleiraScript.new()
 		geladeira.tipo_movel = "geladeira"
 		geladeira.name = "Geladeira%d" % (i + 1)
 		geladeira.position = POSICOES_GELADEIRAS[i]
@@ -678,13 +708,46 @@ func _aplicar_dados_salvos() -> void:
 			bool(_game_manager.repositor_contratado)
 		)
 
-	_restaurar_estoque_grupo("prateleira", _game_manager.estoques_salvos)
-	_restaurar_estoque_grupo("geladeira", _game_manager.estoques_geladeiras_salvos)
+	_restaurar_layout_grupo("prateleira", _game_manager.layout_prateleiras_salvo as Array)
+	_restaurar_layout_grupo("geladeira", _game_manager.layout_geladeiras_salvo as Array)
+	var caixa_registradora: Node3D = get_node_or_null("CaixaRegistradora") as Node3D
+	if caixa_registradora != null and bool(_game_manager.tem_layout_moveis_salvo):
+		var layout_caixa: Dictionary = _game_manager.caixa_registradora_salvo as Dictionary
+		if not layout_caixa.is_empty():
+			_aplicar_layout_movel(caixa_registradora, layout_caixa)
+			if caixa_registradora.has_method("atualizar_pontos_atendimento"):
+				caixa_registradora.call("atualizar_pontos_atendimento")
+
+	_restaurar_estoque_grupo("prateleira", _game_manager.estoques_salvos as Array)
+	_restaurar_estoque_grupo("geladeira", _game_manager.estoques_geladeiras_salvos as Array)
 
 	var caminhao: Node = get_tree().get_first_node_in_group("caminhao_entrega")
 	if caminhao != null and caminhao.has_method("restaurar_fila_proximo_dia"):
 		var fila_salva: Array = _game_manager.fila_proximo_dia_salva as Array
 		caminhao.restaurar_fila_proximo_dia(fila_salva)
+
+
+func _restaurar_layout_grupo(grupo: String, layout: Array) -> void:
+	if layout.is_empty():
+		return
+	var moveis: Array = get_tree().get_nodes_in_group(grupo)
+	var total: int = mini(moveis.size(), layout.size())
+	for i in range(total):
+		var movel: Node3D = moveis[i] as Node3D
+		var dados_layout: Variant = layout[i]
+		if movel != null and typeof(dados_layout) == TYPE_DICTIONARY:
+			_aplicar_layout_movel(movel, dados_layout as Dictionary)
+
+
+func _aplicar_layout_movel(movel: Node3D, dados: Dictionary) -> void:
+	if movel == null or dados.is_empty():
+		return
+	var x: float = float(dados.get("x", movel.position.x))
+	var y: float = float(dados.get("y", movel.position.y))
+	var z: float = float(dados.get("z", movel.position.z))
+	var rot_y: float = float(dados.get("rotation_y", movel.rotation.y))
+	movel.position = Vector3(x, y, z)
+	movel.rotation = Vector3(0.0, rot_y, 0.0)
 
 
 ## Instancia o Repositor dentro da loja quando ele estiver contratado
@@ -845,7 +908,7 @@ func _criar_interface(jogador) -> void:
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  N: encerrar dia (após 22:00)  |  F9: reiniciar save  |  ESC: liberar mouse"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F9: reiniciar save  |  ESC: liberar mouse"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)
