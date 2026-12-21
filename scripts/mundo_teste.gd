@@ -17,6 +17,7 @@ const RepositorScript = preload("res://scripts/repositor.gd")
 const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 const TexturasProcedurais = preload("res://materials/texturas_procedurais.gd")
 const CatalogoProdutos = preload("res://data/catalogo_produtos.gd")
+const MenuInicialScript = preload("res://ui/menu_inicial_ui.gd")
 
 const POSICAO_JOGADOR_INTERIOR: Vector3 = Vector3(4.6, 0.1, 6.2)
 const POSICAO_REPOSITOR: Vector3 = Vector3(1.8, 0.0, 6.8)
@@ -112,6 +113,7 @@ var _timer_clientes: Timer
 var _jogador = null
 var _repositor: Node3D = null
 var _gerenciador_audio: GerenciadorAudioScript = null
+var _menu_inicial: MenuInicialScript = null
 
 
 func _ready() -> void:
@@ -143,6 +145,7 @@ func _ready() -> void:
 	_game_manager.dia_iniciado.connect(_ao_iniciar_dia)
 	if _pode_spawnar_clientes():
 		_spawnar_cliente()
+	_criar_menu_inicial()
 
 
 func _process(_delta: float) -> void:
@@ -667,6 +670,32 @@ func _criar_game_manager() -> void:
 	add_child(_game_manager)
 
 
+## Instancia o Menu Inicial sobre o cenário 3D. Enquanto ele estiver aberto,
+## o jogador fica bloqueado e a árvore pausada (relógio e clientes parados).
+## Depois de "Novo Jogo", a cena recarrega com um metadado no root para que o
+## menu já nasça fechado e o jogador comece direto no estado inicial padrão.
+func _criar_menu_inicial() -> void:
+	var pular_menu: bool = false
+	if get_tree().root.has_meta(MenuInicialScript.META_PULAR_MENU):
+		pular_menu = bool(get_tree().root.get_meta(MenuInicialScript.META_PULAR_MENU))
+		get_tree().root.remove_meta(MenuInicialScript.META_PULAR_MENU)
+
+	_menu_inicial = MenuInicialScript.new()
+	_menu_inicial.name = "MenuInicialUI"
+	_menu_inicial.jogador = _jogador
+	_menu_inicial.game_manager = _game_manager
+	_menu_inicial.abrir_ao_iniciar = not pular_menu
+	add_child(_menu_inicial)
+
+	if _jogador != null and is_instance_valid(_jogador):
+		_jogador.connect("pausa_solicitada", _menu_inicial.abrir_menu_pausa)
+
+	if not pular_menu:
+		if _jogador != null and is_instance_valid(_jogador) and _jogador.has_method("definir_bloqueado"):
+			_jogador.call("definir_bloqueado", true)
+		get_tree().paused = true
+
+
 func _criar_gerenciador_audio() -> void:
 	_gerenciador_audio = GerenciadorAudioScript.new()
 	_gerenciador_audio.name = "GerenciadorAudio"
@@ -918,7 +947,7 @@ func _criar_interface(jogador) -> void:
 	# Legenda de controles logo abaixo do saldo.
 	var ajuda := Label.new()
 	ajuda.name = "Ajuda"
-	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F8: mutar áudio  |  F9: reiniciar save  |  ESC: liberar mouse"
+	ajuda.text = "WASD: mover  |  Shift: correr  |  E: interagir/cobrar/computador  |  G: soltar caixa  |  [M] Mover móvel | [R] Girar | [E/Clique] Confirmar  |  N: encerrar dia (após 22:00)  |  F8: mutar áudio  |  F9: reiniciar save  |  ESC: menu de pausa"
 	ajuda.position = Vector2(16.0, 48.0)
 	ajuda.add_theme_font_size_override("font_size", 15)
 	ajuda.add_theme_color_override("font_outline_color", Color.BLACK)

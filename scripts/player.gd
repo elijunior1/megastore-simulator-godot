@@ -1,8 +1,9 @@
 extends CharacterBody3D
 ## Jogador em primeira pessoa com coleta de caixas e abastecimento de prateleiras.
-## WASD move, Shift corre, E interage, G solta a caixa e ESC libera o mouse.
+## WASD move, Shift corre, E interage, G solta a caixa e ESC abre o menu de pausa.
 
 signal prompt_atualizado(texto: String)
+signal pausa_solicitada
 
 const GerenciadorAudioScript = preload("res://audio/gerenciador_audio.gd")
 
@@ -160,10 +161,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event.is_action_pressed("ui_cancel"):
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		else:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		# ESC abre o menu de pausa, exceto enquanto posiciona um móvel.
+		# Usando computador/caixa o jogador já está bloqueado e o retorno
+		# antecipado acima deixa a própria interface tratar o ESC.
+		if movel_sendo_movido == null:
+			pausa_solicitada.emit()
+			get_viewport().set_input_as_handled()
 		return
 
 	if movel_sendo_movido != null:
